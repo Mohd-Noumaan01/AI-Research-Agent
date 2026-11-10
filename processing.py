@@ -101,8 +101,26 @@ def run_research(max_topics: int = 10) -> Dict[str, int]:
     existing_topics = get_topics()
     existing_titles = [t["title"] for t in existing_topics if t.get("title")]
 
-    topics_to_process = all_results[:max_topics]
-    print(f"Processing up to {len(topics_to_process)} topics out of {len(all_results)} found.\n")
+    # Filter out results whose URL is already in DB or whose title is duplicate BEFORE slicing max_topics!
+    fresh_candidates = []
+    for item in all_results:
+        url = item.get("url", "")
+        title = item.get("title", "")
+        if not is_allowed(url):
+            counts["rejected"] += 1
+            continue
+        if url_exists(url):
+            counts["skipped"] += 1
+            continue
+        if is_title_duplicate(title, existing_titles):
+            counts["duplicates"] += 1
+            continue
+        fresh_candidates.append(item)
+
+    print(f"Fresh new candidates found: {len(fresh_candidates)} (out of {len(all_results)} search results)")
+
+    topics_to_process = fresh_candidates[:max_topics]
+    print(f"Processing up to {len(topics_to_process)} fresh topics.\n")
 
     for idx, item in enumerate(topics_to_process, start=1):
         title = item.get("title", "No Title")

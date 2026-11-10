@@ -5,22 +5,29 @@ from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
 from tavily import TavilyClient
 
+from datetime import datetime
 from sources import SOURCES, all_domains, primary_domains, get_source, is_allowed
 
 # Load environment variables
 load_dotenv()
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 
-# Date range limits for 2026 searches
+# Date range limits for dynamic 2026 searches
 START_DATE = "2026-01-01"
-END_DATE = "2026-10-29"
+def get_current_end_date() -> str:
+    """Returns today's date formatted as YYYY-MM-DD."""
+    return datetime.now().strftime("%Y-%m-%d")
 
-# Base discovery queries
+# Base discovery queries with randomized/varied angles for ongoing discovery
 BASE_QUERIES = [
-    "latest AI research papers and breakthroughs 2026",
-    "latest AI models tools and releases 2026",
-    "latest artificial intelligence company announcements 2026",
-    "latest real-world AI applications and case studies 2026",
+    "latest AI research papers breakthroughs 2026",
+    "new artificial intelligence models tools releases 2026",
+    "AI agent systems multi-agent autonomous frameworks 2026",
+    "frontier LLM benchmarks evaluation reasoning 2026",
+    "enterprise artificial intelligence real-world deployments 2026",
+    "latest AI company announcements product launches 2026",
+    "machine learning advances multimodal robotics 2026",
+    "AI safety alignment governance standards 2026",
 ]
 
 
@@ -84,7 +91,7 @@ def search_topic(
 
     try:
         kwargs["start_date"] = START_DATE
-        kwargs["end_date"] = END_DATE
+        kwargs["end_date"] = get_current_end_date()
         response = client.search(**kwargs)
     except TypeError:
         kwargs.pop("start_date", None)
