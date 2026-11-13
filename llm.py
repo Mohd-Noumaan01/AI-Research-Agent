@@ -30,34 +30,41 @@ def ask_llm(prompt: str) -> Optional[str]:
         "Authorization": f"Bearer {OPENROUTER_API_KEY.strip()}",
         "Content-Type": "application/json",
     }
-    payload = {
-        "model": model_name,
-        "messages": [
-            {"role": "user", "content": prompt}
-        ],
-        "max_tokens": 400,
-        "temperature": 0.2,
-        "response_format": {"type": "json_object"},
-    }
+    
+    # Try with normal max_tokens first, then retry with reduced tokens if OpenRouter credit limit requires it
+    for max_tok in (350, 200, 120):
+        payload = {
+            "model": model_name,
+            "messages": [
+                {"role": "user", "content": prompt}
+            ],
+            "max_tokens": max_tok,
+            "temperature": 0.2,
+            "response_format": {"type": "json_object"},
+        }
 
-    try:
-        response = requests.post(url, headers=headers, json=payload, timeout=30)
-        if not response.ok:
-            print(f"OpenRouter Error [Model: {model_name}] Status: {response.status_code}")
-            print(f"Response: {response.text}")
+        try:
+            response = requests.post(url, headers=headers, json=payload, timeout=30)
+            if response.status_code == 402 and "fewer max_tokens" in response.text and max_tok > 120:
+                print(f"OpenRouter 402 with max_tokens={max_tok}; retrying with smaller token limit...")
+                continue
+            if not response.ok:
+                print(f"OpenRouter Error [Model: {model_name}] Status: {response.status_code}")
+                print(f"Response: {response.text}")
+                return None
+
+            data = response.json()
+            return data["choices"][0]["message"]["content"]
+        except requests.exceptions.Timeout:
+            print(f"Error: OpenRouter request timed out for model: {model_name}")
             return None
-
-        data = response.json()
-        return data["choices"][0]["message"]["content"]
-    except requests.exceptions.Timeout:
-        print(f"Error: OpenRouter request timed out for model: {model_name}")
-        return None
-    except requests.exceptions.RequestException as e:
-        print(f"Error calling OpenRouter API [Model: {model_name}]: {e}")
-        return None
-    except (KeyError, IndexError, ValueError) as e:
-        print(f"Error reading OpenRouter response [Model: {model_name}]: {e}")
-        return None
+        except requests.exceptions.RequestException as e:
+            print(f"Error calling OpenRouter API [Model: {model_name}]: {e}")
+            return None
+        except (KeyError, IndexError, ValueError) as e:
+            print(f"Error reading OpenRouter response [Model: {model_name}]: {e}")
+            return None
+    return None
 
 
 def analyze_topic(title: str, text: str, source_name: str) -> Dict[str, Any]:
@@ -70,8 +77,8 @@ def analyze_topic(title: str, text: str, source_name: str) -> Dict[str, Any]:
         "suggested_status": "Needs Verification",
     }
 
-    prompt = f"""You are an elite research analyst preparing editorial briefs for an automated content agent and human tech writers.
-Analyze this development and synthesize a content-ready brief.
+    prompt = f"""You are a research analyst creating concise editorial briefs for content writers.
+Analyze this development:
 
 Title: {title}
 Source Name: {source_name}
@@ -80,10 +87,10 @@ Content:
 
 Return ONLY a valid JSON object with exactly these keys:
 {{
-  "summary": "A high-impact editorial briefing (3-4 well-structured sentences) written specifically for content creators. Explain: 1) What core breakthrough, model release, or major development occurred, 2) The practical significance, industry impact, or benchmark metrics, and 3) The strategic takeaway for developers, businesses, or researchers. Write in engaging, professional prose free of Markdown artifacts (###), navigation text, or generic filler.",
-  "key_points": "- Core Announcement: [What specifically was launched or discovered]\\n- Key Evidence/Data: [Exact metrics, benchmark scores, or dates]\\n- Content Angle: [Suggested hook or narrative angle for writers]",
-  "claims": ["List of main factual claims extracted from the source"],
-  "evidence_notes": "Specific evidence supporting or questioning these claims from the text",
+  "summary": "Concise 2-3 sentence editorial summary explaining the announcement and practical significance.",
+  "key_points": "- Announcement: [Key development]\\n- Impact: [Impact or metric]",
+  "claims": ["Main factual claim"],
+  "evidence_notes": "Brief evidence assessment",
   "suggested_status": "Likely Supported" or "Needs Verification"
 }}
 
