@@ -12,14 +12,41 @@ def clean_snippet_text(text: str) -> str:
     if not text:
         return "No content available."
     import re
-    # Remove markdown headers and dividers (###, ##, ---)
-    cleaned = re.sub(r"[#\-*_]{2,}\s*", "", text)
+    # Strip HTML tags
+    cleaned = re.sub(r"<[^>]+>", " ", text)
+    # Strip Markdown table rows
+    cleaned = re.sub(r"\|[^\n]+\|", " ", cleaned)
+    # Strip markdown headers (#, ##, ###)
     cleaned = re.sub(r"#+\s*", "", cleaned)
+    # Strip markdown bold/italic markers (*, _, ~, `) without stripping currency symbols
+    cleaned = re.sub(r"[*_~`]{1,3}", "", cleaned)
     # Remove image captions and metadata labels
-    cleaned = re.sub(r"Image\s*\d+:?[^\n]*", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"Author\s+[A-Za-z0-9_\-]+", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"View all|Keep reading|Read more", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"Image\s*\d+:?[^\n]*", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"Author\s+[A-Za-z0-9_\-]+", " ", cleaned, flags=re.IGNORECASE)
+
+    # Common navigation, footer, login, and UI button phrases
+    nav_patterns = [
+        r"\bskip to (?:main content|footer|navigation)\b",
+        r"\blog in\s*try (?:chatgpt|claude)\b[^\n]*",
+        r"\btry (?:chatgpt|claude)\b[^\n]*",
+        r"\(opens in a new window\)",
+        r"\b(?:view all|keep reading|read more|back to top)\b",
+        r"\b(?:researchrelease|feature requests|comments:|subjects:|cite as:|submission history|from:)\b",
+    ]
+    for pattern in nav_patterns:
+        cleaned = re.sub(pattern, " ", cleaned, flags=re.IGNORECASE)
+
+    # Remove divider rows (---, ===, ___)
+    cleaned = re.sub(r"[-=—_]{2,}\s*", " ", cleaned)
+
+    # Filter standalone leading navigation words
+    nav_words = {"research", "products", "business", "developers", "company", "foundation", "societal impacts", "global affairs", "login", "menu"}
+    words = cleaned.split()
+    while words and words[0].lower() in nav_words:
+        words.pop(0)
+
     # Normalize whitespaces
+    cleaned = " ".join(words)
     cleaned = " ".join(cleaned.split())
     if len(cleaned) > 280:
         cut = cleaned[:280]
@@ -28,7 +55,7 @@ def clean_snippet_text(text: str) -> str:
             cleaned = cut[:last_punct + 1]
         else:
             cleaned = cut.rstrip() + "..."
-    return cleaned
+    return cleaned or "No content available."
 
 
 # Helper to check title similarity against already known titles
