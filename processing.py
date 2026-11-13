@@ -59,13 +59,31 @@ def clean_snippet_text(text: str) -> str:
 
 
 # Helper to check title similarity against already known titles
-def is_title_duplicate(title: str, existing_titles: List[str], threshold: float = 0.85) -> bool:
-    """Returns True if the title is over 85% similar to an existing title."""
-    title_clean = title.strip().lower()
+def is_title_duplicate(title: str, existing_titles: List[str], threshold: float = 0.72) -> bool:
+    """Returns True if the title is duplicate or shares substantial token overlap with an existing title."""
+    import re
+    title_clean = re.sub(r"[^a-z0-9\s]", "", title.strip().lower())
+    words_title = set(title_clean.split())
+
     for existing in existing_titles:
-        similarity = SequenceMatcher(None, title_clean, existing.strip().lower()).ratio()
+        ext_clean = re.sub(r"[^a-z0-9\s]", "", existing.strip().lower())
+        words_ext = set(ext_clean.split())
+
+        # Exact normalized match
+        if title_clean == ext_clean:
+            return True
+
+        # String similarity ratio
+        similarity = SequenceMatcher(None, title_clean, ext_clean).ratio()
         if similarity > threshold:
             return True
+
+        # Substantial token overlap check (catches rephrased titles)
+        if len(words_title) >= 4 and len(words_ext) >= 4:
+            overlap = len(words_title & words_ext) / min(len(words_title), len(words_ext))
+            if overlap >= 0.78:
+                return True
+
     return False
 
 

@@ -1,5 +1,6 @@
 import os
 import re
+import random
 from difflib import SequenceMatcher
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
@@ -12,14 +13,23 @@ from sources import SOURCES, all_domains, primary_domains, get_source, is_allowe
 load_dotenv()
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 
-# Date range limits for dynamic 2026 searches
+# Date range limits for dynamic searches
 START_DATE = "2026-01-01"
 def get_current_end_date() -> str:
     """Returns today's date formatted as YYYY-MM-DD."""
     return datetime.now().strftime("%Y-%m-%d")
 
-# Base discovery queries with randomized/varied angles for ongoing discovery
+# Diverse discovery query clusters including next-generation & future AI advancements
 BASE_QUERIES = [
+    # Future & Next-Gen Advancements yet to come
+    "next-generation AI models roadmap future breakthroughs",
+    "future artificial general intelligence AGI timelines breakthroughs",
+    "post-transformer architectures quantum AI neuromorphic computing",
+    "autonomous self-improving AI agents recursive architectures future",
+    "world models spatial intelligence physical AI roadmap",
+    "frontier artificial superintelligence alignment and safety frameworks",
+
+    # Latest 2026 breakthroughs & releases
     "latest AI research papers breakthroughs 2026",
     "new artificial intelligence models tools releases 2026",
     "AI agent systems multi-agent autonomous frameworks 2026",
@@ -54,7 +64,7 @@ def extract_arxiv_date(url: str) -> Optional[str]:
 
 
 def parse_and_validate_date(date_str: Optional[str], url: str) -> Optional[str]:
-    """Validates date in 2026 or extracts from arXiv ID; returns None if not 2026."""
+    """Validates date in 2026+ or extracts from arXiv ID; allows future roadmap/2026+ papers."""
     if "arxiv.org" in url:
         arxiv_date = extract_arxiv_date(url)
         if arxiv_date and arxiv_date.startswith("2026"):
@@ -64,7 +74,8 @@ def parse_and_validate_date(date_str: Optional[str], url: str) -> Optional[str]:
         return None
 
     date_str_clean = str(date_str).strip()
-    if "2026" in date_str_clean:
+    # Accept 2026, 2027, 2028, or future references
+    if any(yr in date_str_clean for yr in ["2026", "2027", "2028"]):
         return date_str_clean
 
     return "INVALID_YEAR"
@@ -189,12 +200,17 @@ def find_primary_source(title: str, content: str = "") -> Optional[Dict[str, Any
 
 
 def run_all_searches() -> List[Dict[str, Any]]:
-    """Runs thematic discovery searches plus primary source queries with strict URL checking."""
+    """Runs thematic discovery searches plus primary source queries with strict URL checking and randomized query ordering."""
+    # Build query list and shuffle so every run discovers fresh topics from different angles
     queries = list(BASE_QUERIES)
 
     for source in SOURCES:
         if source.get("role") == "primary":
             queries.append(f"{source['name']} research 2026")
+            queries.append(f"{source['name']} future roadmap next-generation")
+
+    # Shuffle queries to ensure distinct discoveries on each run
+    random.shuffle(queries)
 
     all_results = []
     seen_urls = set()
@@ -216,7 +232,7 @@ def run_all_searches() -> List[Dict[str, Any]]:
                 seen_urls.add(url)
                 all_results.append(item)
 
-    print(f"Discovery complete: {len(all_results)} allowed 2026 results found.")
+    print(f"Discovery complete: {len(all_results)} allowed results found.")
     return all_results
 
 
