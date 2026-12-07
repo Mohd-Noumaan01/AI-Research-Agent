@@ -1,1 +1,12 @@
 .env
+__pycache__/
+*.pyc
+
+venv/
+.venv/
+*.db
+*.db-*
+*.worker.lock
+backups/
+.pytest_cache/
+logs/

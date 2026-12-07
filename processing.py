@@ -1,10 +1,94 @@
+import cancellation
+import os
+from datetime import datetime, timezone
+import uuid
 from difflib import SequenceMatcher
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Callable
 
-from database import init_db, add_topic, get_topics, url_exists
-from search import run_all_searches, find_primary_source
-from llm import analyze_topic
-from sources import is_allowed, get_source
+from database import init_db, add_topic, get_topics, url_exists, add_agent_steps_batch
+from search import run_all_searches, find_primary_source, primary_title_relevance, get_search_errors, parse_and_validate_date
+from retrieval import fetch_article, grounded_claims
+from llm import (
+    analyze_topic,
+    extract_fallback_analysis,
+    rewrite_query_for_primary_source,
+)
+from sources import (
+    is_allowed,
+    get_source,
+    official_primary_domains,
+    extract_outbound_primary_urls,
+    primary_domains,
+)
+
+# Configurable retries and safety caps
+MAX_PRIMARY_RETRIES = int(os.getenv("MAX_PRIMARY_RETRIES", "2"))
+MAX_EXTRA_SEARCHES_PER_RUN = int(os.getenv("MAX_EXTRA_SEARCHES_PER_RUN", "15"))
+
+# Global step reporter callback hook
+_progress_callback: Optional[Callable[..., None]] = None
+
+
+def register_step_callback(cb: Optional[Callable[..., None]]) -> None:
+    """Registers a callback function to report progress steps, details, and live counts."""
+    global _progress_callback
+    _progress_callback = cb
+
+
+def report_progress(
+    step: Optional[int] = None,
+    detail: Optional[str] = None,
+    counts_update: Optional[Dict[str, Any]] = None,
+    active_source: Optional[str] = None,
+) -> None:
+    """Helper to notify registered progress observer of step transitions and live metrics."""
+    cancellation.check()
+    if _progress_callback is not None:
+        try:
+            _progress_callback(
+                step=step,
+                detail=detail,
+                counts_update=counts_update,
+                active_source=active_source,
+            )
+        except TypeError:
+            if step is not None:
+                _progress_callback(step)
+        except Exception as e:
+            print(f"[Progress] Failed to invoke progress callback: {e}")
+
+
+def set_step(step_index: int, detail: Optional[str] = None) -> None:
+    """Helper to notify registered progress observer of step transitions."""
+    report_progress(step=step_index, detail=detail)
+
+
+def get_source_chip_name(name_or_url: str) -> Optional[str]:
+    """Maps domain or source name to one of the 11 approved dashboard chips."""
+    val = (name_or_url or "").lower()
+    if "openai" in val:
+        return "OpenAI"
+    if "deepmind" in val:
+        return "DeepMind"
+    if "anthropic" in val:
+        return "Anthropic"
+    if "huggingface" in val or "hugging face" in val:
+        return "Hugging Face Papers"
+    if "arxiv" in val:
+        return "arXiv"
+    if "techcrunch" in val:
+        return "TechCrunch"
+    if "theverge" in val or "the verge" in val:
+        return "The Verge"
+    if "wired" in val:
+        return "WIRED"
+    if "stanford" in val or "hai.stanford" in val:
+        return "Stanford AI Index"
+    if "rundown" in val or "tldr" in val:
+        return "The Rundown / TLDR AI"
+    if "news.google" in val or "google news" in val:
+        return "Google News"
+    return None
 
 
 def clean_snippet_text(text: str) -> str:
@@ -48,10 +132,10 @@ def clean_snippet_text(text: str) -> str:
     # Normalize whitespaces
     cleaned = " ".join(words)
     cleaned = " ".join(cleaned.split())
-    if len(cleaned) > 280:
-        cut = cleaned[:280]
+    if len(cleaned) > 380:
+        cut = cleaned[:380]
         last_punct = max(cut.rfind("."), cut.rfind("!"), cut.rfind("?"))
-        if last_punct > 80:
+        if last_punct > 120:
             cleaned = cut[:last_punct + 1]
         else:
             cleaned = cut.rstrip() + "..."
@@ -62,10 +146,15 @@ def clean_snippet_text(text: str) -> str:
 def is_title_duplicate(title: str, existing_titles: List[str], threshold: float = 0.72) -> bool:
     """Returns True if the title is duplicate or shares substantial token overlap with an existing title."""
     import re
+    identifiers = lambda value: set(re.findall(r"[a-z]+[-.]?\d+(?:[.-]\d+)*", value.lower()))
+    title_ids = identifiers(title)
     title_clean = re.sub(r"[^a-z0-9\s]", "", title.strip().lower())
     words_title = set(title_clean.split())
 
     for existing in existing_titles:
+        existing_ids = identifiers(existing)
+        if title_ids and existing_ids and title_ids != existing_ids:
+            continue
         ext_clean = re.sub(r"[^a-z0-9\s]", "", existing.strip().lower())
         words_ext = set(ext_clean.split())
 
@@ -87,7 +176,7 @@ def is_title_duplicate(title: str, existing_titles: List[str], threshold: float 
     return False
 
 
-# Calculates a credibility score (0 to 100) based on strict rubric
+# Calculates an evidence coverage heuristic (0 to 100) based on strict rubric
 def calculate_score(
     has_primary: bool,
     published_date: Optional[str],
@@ -97,7 +186,7 @@ def calculate_score(
 ) -> float:
     """Calculates score 0-100:
     +35 primary source found
-    +20 date in 2026
+    +20 publication date in configured discovery window
     +20 at least one claim
     +15 role is primary or secondary
     +10 content longer than 300 characters
@@ -107,7 +196,7 @@ def calculate_score(
     if has_primary:
         score += 35.0
 
-    if published_date and "2026" in str(published_date):
+    if published_date and parse_and_validate_date(published_date, "") not in (None, "INVALID_YEAR"):
         score += 20.0
 
     if isinstance(claims, list) and len(claims) > 0:
@@ -122,12 +211,71 @@ def calculate_score(
     return min(100.0, score)
 
 
-# Main research workflow
-def run_research(max_topics: int = 10) -> Dict[str, int]:
-    """Runs web discovery, resolves primary sources, analyzes content, and saves to database."""
-    print("Starting research run...")
 
-    all_results = run_all_searches()
+
+# Main research workflow
+def run_research(max_topics: int = 10, run_id: Optional[str] = None) -> Dict[str, int]:
+    """Runs web discovery, resolves primary sources with retries, logs trace steps,
+
+    assesses confidence scores, and saves verified records to the database.
+    """
+    print("Starting research run...")
+    run_id = run_id or uuid.uuid4().hex
+    extra_searches_used = 0
+    checked_sources: set = set()
+    needs_verification_count = 0
+    article_cache = {}
+
+    def retrieve(url):
+        cancellation.check()
+        if url not in article_cache:
+            article_cache[url] = fetch_article(url)
+        return article_cache[url]
+
+    def on_search_query(q: str):
+        chip = get_source_chip_name(q)
+        if chip:
+            checked_sources.add(chip)
+            detail_text = f"Searching {chip}..."
+        else:
+            detail_text = f"Querying discovery feed: '{q[:32]}...'"
+        report_progress(
+            step=0,
+            detail=detail_text,
+            counts_update={"sources_checked": max(len(checked_sources), 1)},
+            active_source=chip,
+        )
+
+    report_progress(
+        step=0,
+        detail="Searching approved sources via Tavily...",
+        counts_update={
+            "sources_checked": 0,
+            "sources_total": 11,
+            "articles_found": 0,
+            "duplicates_skipped": 0,
+            "records_saved": 0,
+            "needs_verification": 0,
+        },
+    )
+
+    all_results = run_all_searches(on_query_callback=on_search_query)
+
+    # Tag all detected sources from results
+    for item in all_results:
+        chip = get_source_chip_name(item.get("source_name", "")) or get_source_chip_name(item.get("url", ""))
+        if chip:
+            checked_sources.add(chip)
+            report_progress(active_source=chip)
+
+    report_progress(
+        step=1,  # Step 1: Fetching pages
+        detail=f"Fetched {len(all_results)} candidate articles from approved sources",
+        counts_update={
+            "sources_checked": max(len(checked_sources), 1),
+            "articles_found": len(all_results),
+        },
+    )
 
     counts = {
         "found": len(all_results),
@@ -136,11 +284,24 @@ def run_research(max_topics: int = 10) -> Dict[str, int]:
         "skipped": 0,
         "rejected": 0,
         "failed": 0,
+        "search_failures": len(get_search_errors()),
+        "errors": get_search_errors(),
     }
 
     if not all_results:
         print("No search results to process.")
+        report_progress(
+            step=6,
+            detail="No search results to process.",
+            counts_update={"articles_found": 0},
+        )
         return counts
+
+    report_progress(
+        step=3,  # Step 3: Checking duplicates
+        detail=f"Analyzing duplicates across {len(all_results)} candidate articles...",
+        counts_update={"articles_found": len(all_results)},
+    )
 
     # Load existing titles to detect duplicates
     existing_topics = get_topics()
@@ -159,21 +320,35 @@ def run_research(max_topics: int = 10) -> Dict[str, int]:
             continue
         if is_title_duplicate(title, existing_titles):
             counts["duplicates"] += 1
+            report_progress(
+                step=3,
+                detail=f"Deduplicating: skipped duplicate '{title[:30]}...'",
+                counts_update={"duplicates_skipped": counts["duplicates"]},
+            )
             continue
         fresh_candidates.append(item)
 
     print(f"Fresh new candidates found: {len(fresh_candidates)} (out of {len(all_results)} search results)")
 
+    fresh_candidates.sort(key=lambda item: item.get("published_date") or "", reverse=True)
     topics_to_process = fresh_candidates[:max_topics]
     print(f"Processing up to {len(topics_to_process)} fresh topics.\n")
 
+    report_progress(
+        step=3,
+        detail=f"Found {len(fresh_candidates)} fresh articles. Preparing top {len(topics_to_process)} for analysis...",
+        counts_update={"duplicates_skipped": counts["duplicates"]},
+    )
+
     for idx, item in enumerate(topics_to_process, start=1):
+        cancellation.check()
         title = item.get("title", "No Title")
         url = item.get("url", "")
         snippet = item.get("content", "")
         role = item.get("source_role", "discovery_only")
         source_name = item.get("source_name", "Web Source")
         pub_date = item.get("published_date")
+        topic_steps: List[Dict[str, Any]] = []
 
         print(f"[{idx}/{len(topics_to_process)}] Processing: '{title}' ({role})")
 
@@ -190,10 +365,26 @@ def run_research(max_topics: int = 10) -> Dict[str, int]:
                 counts["skipped"] += 1
                 continue
 
-            # a. Skip if title is over 85% similar to an existing title and save as Duplicate
+            # Discovery action log
+            topic_steps.append({
+                "record_id": None,
+                "run_id": run_id,
+                "step": "discovery",
+                "detail": f"Discovered candidate article at {url} ({source_name})",
+                "result": "found",
+            })
+
+            # a. Skip if title is duplicate and save as Duplicate
             if is_title_duplicate(title, existing_titles):
-                print("  -> Duplicate: Title similarity > 0.85. Saving as Duplicate.")
-                add_topic(
+                print("  -> Duplicate detected. Saving as Duplicate.")
+                topic_steps.append({
+                    "record_id": None,
+                    "run_id": run_id,
+                    "step": "check_duplicate",
+                    "detail": f"Duplicate topic detected by title similarity check: '{title[:45]}...'",
+                    "result": "skipped duplicate",
+                })
+                dup_id = add_topic(
                     title=title,
                     source_url=url,
                     summary="Duplicate topic detected by title similarity check.",
@@ -203,12 +394,43 @@ def run_research(max_topics: int = 10) -> Dict[str, int]:
                     published_date=pub_date,
                     secondary_source_url=url,
                     secondary_source_name=source_name,
+                    confidence="low",
+                    confidence_reason="Flagged as duplicate of an existing research record.",
+                    trace_steps=topic_steps,
                 )
                 existing_titles.append(title)
                 counts["duplicates"] += 1
+                report_progress(
+                    step=3,
+                    detail=f"Duplicate skipped: '{title[:30]}...'",
+                    counts_update={"duplicates_skipped": counts["duplicates"]},
+                )
                 continue
 
-            # b. Primary source resolution
+            # Verified unique
+            topic_steps.append({
+                "record_id": None,
+                "run_id": run_id,
+                "step": "check_duplicate",
+                "detail": f"Verified unique topic against existing records: '{title[:45]}...'",
+                "result": "unique",
+            })
+
+            # Retrieve discovery content before looking for outbound primary links.
+            discovered_page = retrieve(url)
+            topic_steps.append({
+                "record_id": None, "run_id": run_id, "step": "fetch_article",
+                "detail": f"{url}: {discovered_page.get('error') or 'Retrieved article text'}",
+                "result": "failed" if discovered_page.get("error") else "fetched",
+            })
+
+            # b. Primary source resolution & retries
+            chip = get_source_chip_name(source_name) or get_source_chip_name(url)
+            report_progress(
+                step=2,  # Step 2: Tracing primary sources
+                detail=f"Tracing primary source [{idx}/{len(topics_to_process)}]: '{title[:32]}...'",
+                active_source=chip,
+            )
             primary_info: Optional[Dict[str, Any]] = None
             if role == "primary":
                 primary_url = url
@@ -216,30 +438,175 @@ def run_research(max_topics: int = 10) -> Dict[str, int]:
                 primary_content = snippet
                 secondary_url = None
                 secondary_name = None
+                topic_steps.append({
+                    "record_id": None,
+                    "run_id": run_id,
+                    "step": "trace_primary",
+                    "detail": f"Article originated directly from approved primary source ({source_name}) at {url}",
+                    "result": "found",
+                })
             else:
                 secondary_url = url
                 secondary_name = source_name
                 print("  -> Looking up primary source on primary domains...")
                 primary_info = find_primary_source(title, snippet)
-                if primary_info:
-                    candidate_primary_url = primary_info.get("url")
-                    # Check that found primary URL is strictly allowed
-                    if candidate_primary_url and is_allowed(candidate_primary_url):
-                        primary_url = candidate_primary_url
-                        primary_name = primary_info.get("source_name")
-                        primary_content = primary_info.get("content") or snippet
-                        print(f"  -> Found primary source: {primary_name} ({primary_url})")
-                    else:
-                        if candidate_primary_url:
-                            print(f"REJECTED (not on allowed list): {candidate_primary_url}")
-                        primary_url = None
-                        primary_name = None
-                        primary_content = None
+                if primary_info and primary_info.get("url") and is_allowed(primary_info.get("url")):
+                    primary_url = primary_info.get("url")
+                    primary_name = primary_info.get("source_name")
+                    primary_content = primary_info.get("content") or snippet
+                    print(f"  -> Found primary source: {primary_name} ({primary_url})")
+                    p_chip = get_source_chip_name(primary_name) or get_source_chip_name(primary_url)
+                    if p_chip:
+                        report_progress(active_source=p_chip)
+                    topic_steps.append({
+                        "record_id": None,
+                        "run_id": run_id,
+                        "step": "trace_primary",
+                        "detail": f"Initial search query '{title[:45]}...' across primary domains",
+                        "result": f"found: {primary_url}",
+                    })
                 else:
                     primary_url = None
                     primary_name = None
                     primary_content = None
-                    print("  -> No matching primary source found.")
+                    print("  -> No matching primary source found on initial attempt.")
+                    topic_steps.append({
+                        "record_id": None,
+                        "run_id": run_id,
+                        "step": "trace_primary",
+                        "detail": f"Initial primary search for '{title[:45]}...' across primary domains",
+                        "result": "not found",
+                    })
+
+                # RETRY WHEN NO PRIMARY SOURCE IS FOUND
+                if not primary_url and MAX_PRIMARY_RETRIES > 0:
+                    print(f"  -> Starting primary source retries (up to {MAX_PRIMARY_RETRIES} attempts)...")
+                    for retry_idx in range(1, MAX_PRIMARY_RETRIES + 1):
+                        if primary_url:
+                            break
+
+                        if retry_idx == 1:
+                            # Approach (c): follow outbound links in the secondary article
+                            outbound_links = extract_outbound_primary_urls(" ".join(discovered_page.get("links", [])))
+                            for cand_link in outbound_links[:5]:
+                                cand_src = get_source(cand_link)
+                                linked_page = retrieve(cand_link)
+                                link_matches = (not linked_page.get("error") and
+                                                primary_title_relevance(title, linked_page.get("title", "")) > 0)
+                                topic_steps.append({
+                                    "record_id": None, "run_id": run_id,
+                                    "step": "retry_outbound_links",
+                                    "detail": f"Retrieved outbound candidate {cand_link}; title matched: {link_matches}",
+                                    "result": "found" if cand_src and link_matches else "not found",
+                                })
+                                if cand_src and link_matches:
+                                    primary_url = cand_link
+                                    primary_name = cand_src.get("name")
+                                    primary_content = linked_page["text"]
+                                    p_chip = get_source_chip_name(primary_name) or get_source_chip_name(primary_url)
+                                    if p_chip:
+                                        report_progress(active_source=p_chip)
+                                    break
+                            if primary_url:
+                                break
+                            if not outbound_links:
+                                topic_steps.append({
+                                    "record_id": None, "run_id": run_id,
+                                    "step": "retry_outbound_links",
+                                    "detail": "No approved outbound primary links found in retrieved discovery page",
+                                    "result": "not found",
+                                })
+
+                            # Approach (a): rewrite the search query using LLM
+                            if not primary_url:
+                                if extra_searches_used < MAX_EXTRA_SEARCHES_PER_RUN:
+                                    extra_searches_used += 1
+                                    rewritten_q = rewrite_query_for_primary_source(title, snippet)
+                                    print(f"  -> Retry 1 LLM rewritten query: '{rewritten_q}'")
+                                    match_rewritten = find_primary_source(rewritten_q, snippet, domains_list=primary_domains(), match_title=title)
+                                    if match_rewritten and match_rewritten.get("url") and is_allowed(match_rewritten.get("url")):
+                                        primary_url = match_rewritten.get("url")
+                                        primary_name = match_rewritten.get("source_name")
+                                        primary_content = match_rewritten.get("content") or snippet
+                                        topic_steps.append({
+                                            "record_id": None,
+                                            "run_id": run_id,
+                                            "step": "retry_rewritten_query",
+                                            "detail": f"LLM rewritten query: '{rewritten_q}' searched across primary domains",
+                                            "result": f"found: {primary_url}",
+                                        })
+                                        print(f"  -> Retry 1 succeeded via rewritten query: {primary_url}")
+                                        p_chip = get_source_chip_name(primary_name) or get_source_chip_name(primary_url)
+                                        if p_chip:
+                                            report_progress(active_source=p_chip)
+                                        break
+                                    else:
+                                        topic_steps.append({
+                                            "record_id": None,
+                                            "run_id": run_id,
+                                            "step": "retry_rewritten_query",
+                                            "detail": f"LLM rewritten query: '{rewritten_q}' searched across primary domains",
+                                            "result": "not found",
+                                        })
+                                else:
+                                    topic_steps.append({
+                                        "record_id": None,
+                                        "run_id": run_id,
+                                        "step": "retry_rewritten_query",
+                                        "detail": f"Per-run extra search cap ({MAX_EXTRA_SEARCHES_PER_RUN}) reached",
+                                        "result": "cap_exceeded",
+                                    })
+
+                        elif retry_idx >= 2:
+                            # Approach (b): search only the official sites from approved-sites list
+                            official_sites = official_primary_domains()
+                            if extra_searches_used < MAX_EXTRA_SEARCHES_PER_RUN:
+                                extra_searches_used += 1
+                                official_q = f"{title[:45]} official paper announcement"
+                                print(f"  -> Retry 2 searching official sites with: '{official_q}'")
+                                match_official = find_primary_source(official_q, snippet, domains_list=official_sites, match_title=title)
+                                if match_official and match_official.get("url") and is_allowed(match_official.get("url")):
+                                    primary_url = match_official.get("url")
+                                    primary_name = match_official.get("source_name")
+                                    primary_content = match_official.get("content") or snippet
+                                    topic_steps.append({
+                                        "record_id": None,
+                                        "run_id": run_id,
+                                        "step": "retry_official_sites",
+                                        "detail": f"Constrained search on official sites ({', '.join(official_sites[:3])}) with query: '{official_q}'",
+                                        "result": f"found: {primary_url}",
+                                    })
+                                    print(f"  -> Retry 2 succeeded on official sites: {primary_url}")
+                                    p_chip = get_source_chip_name(primary_name) or get_source_chip_name(primary_url)
+                                    if p_chip:
+                                        report_progress(active_source=p_chip)
+                                    break
+                                else:
+                                    topic_steps.append({
+                                        "record_id": None,
+                                        "run_id": run_id,
+                                        "step": "retry_official_sites",
+                                        "detail": f"Constrained search on official sites ({', '.join(official_sites[:3])}) with query: '{official_q}'",
+                                        "result": "not found",
+                                    })
+                            else:
+                                topic_steps.append({
+                                    "record_id": None,
+                                    "run_id": run_id,
+                                    "step": "retry_official_sites",
+                                    "detail": f"Per-run extra search cap ({MAX_EXTRA_SEARCHES_PER_RUN}) reached",
+                                    "result": "cap_exceeded",
+                                })
+
+                    if not primary_url:
+                        print("  -> All primary retries exhausted. Marking as Needs Verification.")
+                        topic_steps.append({
+                            "record_id": None,
+                            "run_id": run_id,
+                            "step": "primary_resolution_result",
+                            "detail": f"All {MAX_PRIMARY_RETRIES} retry approaches completed without primary match. Retained as Needs Verification.",
+                            "result": "Needs Verification",
+                        })
 
             # Validate secondary_url if present
             if secondary_url and not is_allowed(secondary_url):
@@ -247,11 +614,26 @@ def run_research(max_topics: int = 10) -> Dict[str, int]:
                 secondary_url = None
                 secondary_name = None
 
-            # d. Analysis text selection
-            analysis_text = primary_content if primary_content else snippet
-            analysis_source_name = primary_name if primary_name else source_name
+            # Only a retrieved, relevant primary page can support verification.
+            primary_page = retrieve(primary_url) if primary_url else None
+            primary_retrieved = bool(primary_page and not primary_page.get("error"))
+            primary_relevant = bool(primary_retrieved and
+                                    primary_title_relevance(title, primary_page.get("title", "")) > 0)
+            if primary_page:
+                topic_steps.append({
+                    "record_id": None, "run_id": run_id, "step": "fetch_primary",
+                    "detail": f"{primary_url}: {primary_page.get('error') or 'Retrieved article text'}; title relevance: {primary_relevant}",
+                    "result": "fetched" if primary_retrieved else "failed",
+                })
+            analysis_text = (primary_page["text"] if primary_relevant else
+                             discovered_page.get("text") or snippet)
+            analysis_source_name = primary_name if primary_relevant else source_name
 
             # Call analyze_topic
+            report_progress(
+                step=4,  # Step 4: Summarizing
+                detail=f"Editorial analysis [{idx}/{len(topics_to_process)}]: '{title[:32]}...'",
+            )
             print("  -> Analyzing with LLM...")
             try:
                 analysis = analyze_topic(title, analysis_text, analysis_source_name)
@@ -259,45 +641,99 @@ def run_research(max_topics: int = 10) -> Dict[str, int]:
                 print(f"  -> analyze_topic failed: {e}")
                 analysis = None
 
-            # e. Safe fallback summary
+            # e. Safe analysis resolution with guaranteed completeness
             if not analysis or not isinstance(analysis, dict):
-                summary = clean_snippet_text(snippet)
-                evidence = "AI analysis unavailable - snippet only"
-                key_points = ""
-                claims = []
-                suggested_status = "Needs Verification"
-            else:
-                raw_summary = analysis.get("summary", "")
-                if not raw_summary or raw_summary.startswith("Analysis failed") or "###" in raw_summary:
-                    summary = clean_snippet_text(snippet)
-                    evidence = "AI analysis unavailable - snippet only"
-                else:
-                    summary = raw_summary
-                    evidence = analysis.get("evidence_notes", "AI analysis unavailable - snippet only")
+                analysis = extract_fallback_analysis(title, analysis_text, analysis_source_name)
 
-                key_points = analysis.get("key_points", "")
-                claims = analysis.get("claims", [])
-                suggested_status = analysis.get("suggested_status", "Needs Verification")
-
-            # f. STATUS RULE:
-            # Verified ONLY if a primary source URL was found AND the LLM suggested "Likely Supported".
-            # Search snippets alone never make something Verified. All others default to Needs Verification.
-            if primary_url and suggested_status == "Likely Supported":
-                status = "Verified"
+            raw_summary = analysis.get("summary", "")
+            if not raw_summary or raw_summary.startswith("Analysis failed") or "###" in raw_summary:
+                summary = clean_snippet_text(analysis_text)
             else:
-                status = "Needs Verification"
+                summary = raw_summary
+
+            key_points = analysis.get("key_points", "")
+            evidence = analysis.get("evidence_notes", "")
+            claims = analysis.get("claims", [])
+            suggested_status = analysis.get("suggested_status", "Needs Verification")
+
+            # Guaranteed completeness: ensure key_points and evidence are NEVER empty
+            if not key_points or not key_points.strip():
+                fb = extract_fallback_analysis(title, analysis_text, analysis_source_name)
+                key_points = fb["key_points"]
+
+            if not evidence or evidence.strip() in ("No evidence analyzed.", "AI analysis unavailable - snippet only"):
+                fb = extract_fallback_analysis(title, analysis_text, analysis_source_name)
+                evidence = fb["evidence_notes"]
+
+            topic_steps.append({
+                "record_id": None,
+                "run_id": run_id,
+                "step": "summarize_analysis",
+                "detail": f"Analysis method: {analysis.get('analysis_method', 'unknown')}; source: {analysis_source_name}",
+                "result": "analyzed",
+            })
+
+            # Verification means passages were checked against retrieved primary text;
+            # it does not establish independent scientific replication.
+            passages = grounded_claims(claims, primary_page["text"] if primary_relevant else "")
+            supported = bool(primary_relevant and passages and
+                             analysis.get("analysis_method") == "llm" and
+                             suggested_status == "Likely Supported")
+            status = "Verified" if supported else "Needs Verification"
+            evidence = (
+                f"Analysis method: {analysis.get('analysis_method', 'unknown')}. "
+                f"Primary page retrieved: {primary_retrieved}. Title matched: {primary_relevant}. "
+                f"All quoted claims found in primary text: {bool(passages)}. "
+                "This checks source support, not independent replication."
+            )
+            if primary_page:
+                evidence += f" Source: {primary_page['url']}. Retrieved: {primary_page['fetched_at']}."
+                if primary_page.get("error"):
+                    evidence += f" Retrieval failure: {primary_page['error']}."
+            if passages:
+                evidence += " Supporting passages: " + " | ".join(passages)
+            topic_steps.append({
+                "record_id": None, "run_id": run_id, "step": "check_evidence",
+                "detail": evidence, "result": "supported" if supported else "needs review",
+            })
+
+            if status == "Needs Verification":
+                needs_verification_count += 1
 
             # g. Score 0-100 calculation
             score = calculate_score(
-                has_primary=bool(primary_url),
+                has_primary=primary_relevant,
                 published_date=pub_date,
-                claims=claims,
+                claims=passages,
                 role=role,
-                content=analysis_text,
+                content=primary_page["text"] if primary_relevant else "",
             )
 
-            # h. Save topic to SQLite database
-            add_topic(
+            # A retrieved primary quotation is source support, not corroboration.
+            confidence = "medium" if supported else "low"
+            confidence_reason = (
+                "Quoted claims matched retrieved primary text; independent corroboration has not been checked."
+                if supported else
+                "Primary evidence checks are incomplete; manual review is required."
+            )
+            topic_steps.append({
+                "record_id": None,
+                "run_id": run_id,
+                "step": "compute_confidence",
+                "detail": f"Assessed confidence as {confidence.upper()}: {confidence_reason}",
+                "result": f"confidence: {confidence}",
+            })
+
+            # i. Save topic to database
+            report_progress(
+                step=5,  # Step 5: Saving records
+                detail=f"Saving record #{counts['saved'] + 1}: '{title[:30]}...'",
+                counts_update={
+                    "records_saved": counts["saved"] + 1,
+                    "needs_verification": needs_verification_count,
+                },
+            )
+            new_record_id = add_topic(
                 title=title,
                 source_url=url,
                 summary=summary,
@@ -310,16 +746,32 @@ def run_research(max_topics: int = 10) -> Dict[str, int]:
                 secondary_source_url=secondary_url,
                 secondary_source_name=secondary_name,
                 key_points=key_points,
+                confidence=confidence,
+                confidence_reason=confidence_reason,
+                trace_steps=topic_steps,
             )
 
             existing_titles.append(title)
             counts["saved"] += 1
-            print(f"  -> Saved topic #{counts['saved']} as '{status}' with score {score}/100")
+            print(f"  -> Saved topic #{counts['saved']} (ID: {new_record_id}) as '{status}' [{confidence.upper()}] with score {score}/100")
 
         except Exception as e:
             print(f"  -> Error processing '{title}': {e}")
             counts["failed"] += 1
+            counts["errors"].append({"title": title, "error": str(e)})
 
+    report_progress(
+        step=6,
+        detail="Research run completed",
+        counts_update={
+            "records_saved": counts["saved"],
+            "duplicates_skipped": counts["duplicates"],
+            "needs_verification": needs_verification_count,
+            "sources_checked": len(checked_sources),
+        },
+    )
+    counts["search_failures"] = len(get_search_errors())
+    counts["errors"].extend(e for e in get_search_errors() if e not in counts["errors"])
     print("\nResearch run completed.")
     return counts
 

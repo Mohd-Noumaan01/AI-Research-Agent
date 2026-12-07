@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Research dashboard — three complete designs</title>
+  <link rel="stylesheet" href="dashboard-options.css">
+</head>
+<body>
+  <header class="chooser">
+    <div><h1>Three complete dashboard designs</h1><p>Different navigation, analytics and review workflows. Choose a direction before applying it.</p></div>
+    <nav aria-label="Dashboard design options">
+      <button data-design="verdant" aria-pressed="true" onclick="setDesign('verdant')">1 · Verdant Analytics</button>
+      <button data-design="orbit" aria-pressed="false" onclick="setDesign('orbit')">2 · Orbit Control</button>
+      <button data-design="cobalt" aria-pressed="false" onclick="setDesign('cobalt')">3 · Cobalt Workspace</button>
+    </nav>
+  </header>
+  <div id="data-note" class="data-note" role="status">Design preview · sample data · approval and research actions are disabled.</div>
+  <main id="app" class="app"></main>
+  <script src="dashboard-options.js"></script>
+</body>
+</html>

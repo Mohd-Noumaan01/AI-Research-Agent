@@ -1,6 +1,7 @@
-fastapi
-uvicorn
-tavily-python
-requests
-python-dotenv
-apscheduler
+fastapi==0.162.2
+uvicorn==0.54.0
+tavily-python==0.8.5
+requests==2.34.2
+python-dotenv==1.2.4
+apscheduler==3.11.3
+tzdata==2026.6

@@ -70,7 +70,11 @@ def _extract_host_and_path(url: str):
     """Parses URL with urllib.parse and cleans hostname (removes www. and ports)."""
     try:
         parsed = urlparse(url)
-        host = (parsed.netloc or "").lower().split(":")[0]
+        if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
+            return "", ""
+        if parsed.port not in {None, 80, 443}:
+            return "", ""
+        host = (parsed.hostname or "").lower()
         if host.startswith("www."):
             host = host[4:]
         path = parsed.path or ""
@@ -98,6 +102,38 @@ def primary_domains() -> List[str]:
                 if d not in domains:
                     domains.append(d)
     return domains
+
+
+def official_primary_domains() -> List[str]:
+    """Returns domains for official primary sites: OpenAI, DeepMind, Anthropic, Hugging Face, arXiv, Stanford AI Index."""
+    return [
+        "openai.com",
+        "deepmind.google",
+        "deepmind.com",
+        "anthropic.com",
+        "arxiv.org",
+        "hai.stanford.edu",
+        "huggingface.co",
+    ]
+
+
+def extract_outbound_primary_urls(text: str) -> List[str]:
+    """Extracts and returns all URLs in text that strictly point to approved primary domains."""
+    if not text:
+        return []
+    import re
+    # Match standard URLs, markdown links [label](url), and href="url"
+    raw_urls = re.findall(r'https?://[^\s<>"\'\)]+', text)
+    valid_urls: List[str] = []
+    for u in raw_urls:
+        cleaned_url = u.rstrip(".,;!?:")
+        if is_allowed(cleaned_url):
+            src = get_source(cleaned_url)
+            # Accept if role is primary or if huggingface paper
+            if src and (src.get("role") == "primary" or "huggingface.co/papers" in cleaned_url):
+                if cleaned_url not in valid_urls:
+                    valid_urls.append(cleaned_url)
+    return valid_urls
 
 
 def get_source(url: str) -> Optional[Dict[str, Any]]:

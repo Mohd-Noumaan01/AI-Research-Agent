@@ -3,1086 +3,71 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Research Overview — Autonomous Knowledge Synthesis & Verification Engine</title>
+  <title>Research Inbox — Research Workspace</title>
 
-  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-
-  <style>
-    /* -------------------------------------------------------------
-       Research Agent UI — Design System & Custom Properties
-       ------------------------------------------------------------- */
-    :root {
-      /* Dark Theme (Default) */
-      --background: 224 25% 6%;
-      --foreground: 210 20% 98%;
-      --card: 224 20% 9%;
-      --card-foreground: 210 20% 98%;
-      --popover: 224 22% 8%;
-      --popover-foreground: 210 20% 98%;
-      --primary: 38 92% 50%; /* Electric Amber */
-      --primary-foreground: 224 25% 6%;
-      --secondary: 220 18% 15%;
-      --secondary-foreground: 210 20% 98%;
-      --muted: 220 18% 14%;
-      --muted-foreground: 215 15% 65%;
-      --accent: 190 95% 48%; /* Cyan Neon */
-      --accent-foreground: 224 25% 6%;
-      --destructive: 0 84% 60%;
-      --destructive-foreground: 210 20% 98%;
-      --border: 220 18% 16%;
-      --input: 220 18% 16%;
-      --ring: 38 92% 50%;
-      --radius: 0.75rem;
-    }
-
-    html.light {
-      --background: 220 20% 97%;
-      --foreground: 224 30% 12%;
-      --card: 0 0% 100%;
-      --card-foreground: 224 30% 12%;
-      --popover: 0 0% 100%;
-      --popover-foreground: 224 30% 12%;
-      --primary: 32 95% 44%;
-      --primary-foreground: 0 0% 100%;
-      --secondary: 220 15% 92%;
-      --secondary-foreground: 224 30% 12%;
-      --muted: 220 15% 92%;
-      --muted-foreground: 220 10% 42%;
-      --accent: 190 90% 40%;
-      --accent-foreground: 0 0% 100%;
-      --destructive: 0 84% 54%;
-      --destructive-foreground: 0 0% 100%;
-      --border: 220 15% 88%;
-      --input: 220 15% 88%;
-      --ring: 32 95% 44%;
-    }
-
-    *, *::before, *::after {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      background-color: hsl(var(--background));
-      color: hsl(var(--foreground));
-      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-      min-height: 100vh;
-      line-height: 1.5;
-      overflow-x: hidden;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    code, pre, .font-mono {
-      font-family: 'JetBrains Mono', monospace;
-    }
-
-    /* Grain Overlay */
-    .grain-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 60;
-      pointer-events: none;
-      opacity: 0.025;
-      background-image: radial-gradient(rgba(255, 255, 255, 0.4) 1px, transparent 0);
-      background-size: 24px 24px;
-    }
-
-    /* Scrollbars */
-    ::-webkit-scrollbar {
-      width: 7px;
-      height: 7px;
-    }
-    ::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: hsl(var(--muted-foreground) / 0.25);
-      border-radius: 9999px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: hsl(var(--muted-foreground) / 0.45);
-    }
-
-    /* Glass Panels */
-    .glass-panel {
-      border: 1px solid hsl(var(--border) / 0.6);
-      background-color: hsl(var(--card) / 0.82);
-      -webkit-backdrop-filter: blur(14px);
-      backdrop-filter: blur(14px);
-    }
-
-    /* Glow Utilities */
-    .text-glow-primary {
-      text-shadow: 0 0 20px hsl(var(--primary) / 0.45);
-    }
-    .shadow-glow {
-      box-shadow: 0 0 35px -8px hsl(var(--primary) / 0.35);
-    }
-
-    /* App Layout */
-    .app-layout {
-      display: flex;
-      min-height: 100vh;
-    }
-
-    /* Sidebar */
-    .sidebar {
-      position: fixed;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      width: 260px;
-      z-index: 50;
-      display: flex;
-      flex-direction: column;
-      border-right: 1px solid hsl(var(--border) / 0.6);
-      background-color: hsl(var(--card) / 0.88);
-      -webkit-backdrop-filter: blur(16px);
-      backdrop-filter: blur(16px);
-      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    @media (max-width: 1024px) {
-      .sidebar {
-        transform: translateX(-100%);
-      }
-      .sidebar.open {
-        transform: translateX(0);
-      }
-    }
-
-
-
-    .brand-header {
-      padding: 24px 20px 20px 20px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid hsl(var(--border) / 0.4);
-    }
-
-    .brand-logo-wrap {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-    }
-
-    .brand-icon-box {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: hsl(var(--primary-foreground));
-      box-shadow: 0 4px 16px -2px hsl(var(--primary) / 0.5);
-    }
-
-    .brand-titles h1 {
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      color: hsl(var(--foreground));
-      line-height: 1.2;
-    }
-    .brand-titles span {
-      font-size: 11px;
-      font-weight: 500;
-      color: hsl(var(--muted-foreground));
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-    }
-
-    .sidebar-nav {
-      flex: 1;
-      padding: 16px 12px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .nav-btn {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 9px 12px;
-      border-radius: 10px;
-      background: transparent;
-      border: 1px solid transparent;
-      color: hsl(var(--muted-foreground));
-      font-size: 13px;
-      font-weight: 500;
-      font-family: inherit;
-      cursor: pointer;
-      transition: all 0.18s ease;
-      text-align: left;
-    }
-
-    .nav-btn:hover {
-      color: hsl(var(--foreground));
-      background-color: hsl(var(--secondary) / 0.6);
-      border-color: hsl(var(--border) / 0.5);
-    }
-
-    .nav-btn.active {
-      color: hsl(var(--primary));
-      background-color: hsl(var(--primary) / 0.12);
-      border-color: hsl(var(--primary) / 0.35);
-      font-weight: 600;
-    }
-
-    .nav-btn-left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .nav-badge {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 1px 7px;
-      border-radius: 9999px;
-      background: hsl(var(--secondary));
-      color: hsl(var(--muted-foreground));
-      font-variant-numeric: tabular-nums;
-    }
-
-    .nav-btn.active .nav-badge {
-      background: hsl(var(--primary));
-      color: hsl(var(--primary-foreground));
-    }
-
-    .sidebar-footer {
-      padding: 16px 14px;
-      border-top: 1px solid hsl(var(--border) / 0.4);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .btn-export-link {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      width: 100%;
-      padding: 9px 14px;
-      border-radius: 9px;
-      border: 1px solid hsl(var(--border));
-      background: hsl(var(--secondary) / 0.7);
-      color: hsl(var(--foreground));
-      font-size: 12px;
-      font-weight: 600;
-      text-decoration: none;
-      transition: all 0.2s ease;
-      cursor: pointer;
-    }
-    .btn-export-link:hover {
-      background: hsl(var(--secondary));
-      border-color: hsl(var(--primary) / 0.4);
-      color: hsl(var(--primary));
-    }
-
-    /* Main Content Area: Full Available Width */
-    .main-area {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      width: 100%;
-      margin-left: 0;
-    }
-
-    /* Topbar */
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 40;
-      height: 64px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 24px;
-      border-bottom: 1px solid hsl(var(--border) / 0.6);
-      background-color: hsl(var(--background) / 0.75);
-      -webkit-backdrop-filter: blur(14px);
-      backdrop-filter: blur(14px);
-      gap: 16px;
-    }
-
-    .topbar-left {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      flex: 1;
-      max-width: 520px;
-    }
-
-    .mobile-menu-btn {
-      display: none;
-      background: none;
-      border: none;
-      color: hsl(var(--muted-foreground));
-      cursor: pointer;
-      padding: 6px;
-      border-radius: 8px;
-    }
-    .mobile-menu-btn:hover {
-      color: hsl(var(--foreground));
-      background: hsl(var(--secondary));
-    }
-    @media (max-width: 1024px) {
-      .mobile-menu-btn {
-        display: inline-flex;
-      }
-    }
-
-    .search-box {
-      position: relative;
-      width: 100%;
-    }
-    .search-box svg {
-      position: absolute;
-      left: 12px;
-      top: 50%;
-      transform: translateY(-50%);
-      color: hsl(var(--muted-foreground));
-      pointer-events: none;
-    }
-    .search-box input {
-      width: 100%;
-      height: 38px;
-      padding: 0 12px 0 36px;
-      border-radius: 8px;
-      border: 1px solid hsl(var(--border));
-      background: hsl(var(--card) / 0.6);
-      color: hsl(var(--foreground));
-      font-size: 13px;
-      outline: none;
-      font-family: inherit;
-      transition: all 0.18s ease;
-    }
-    .search-box input:focus {
-      border-color: hsl(var(--primary));
-      background: hsl(var(--card));
-      box-shadow: 0 0 0 3px hsl(var(--primary) / 0.15);
-    }
-    .search-box input::placeholder {
-      color: hsl(var(--muted-foreground));
-    }
-
-    .topbar-right {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .topbar-export-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      height: 38px;
-      padding: 0 14px;
-      border-radius: 8px;
-      border: 1px solid hsl(var(--border));
-      background: hsl(var(--secondary) / 0.7);
-      color: hsl(var(--foreground));
-      font-size: 13px;
-      font-weight: 600;
-      text-decoration: none;
-      transition: all 0.18s ease;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .topbar-export-btn:hover {
-      background: hsl(var(--secondary));
-      border-color: hsl(var(--primary) / 0.4);
-      color: hsl(var(--primary));
-    }
-
-    .btn-run-primary {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      height: 38px;
-      padding: 0 18px;
-      border-radius: 8px;
-      background: hsl(var(--primary));
-      color: hsl(var(--primary-foreground));
-      border: 1px solid hsl(var(--primary) / 0.5);
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      box-shadow: 0 0 20px -3px hsl(var(--primary) / 0.45);
-      transition: all 0.18s ease;
-      white-space: nowrap;
-    }
-    .btn-run-primary:hover {
-      opacity: 0.92;
-      box-shadow: 0 0 28px -2px hsl(var(--primary) / 0.65);
-    }
-    .btn-run-primary:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    .theme-toggle-btn {
-      width: 38px;
-      height: 38px;
-      border-radius: 8px;
-      border: 1px solid hsl(var(--border));
-      background: hsl(var(--secondary) / 0.7);
-      color: hsl(var(--foreground));
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: all 0.18s ease;
-    }
-    .theme-toggle-btn:hover {
-      border-color: hsl(var(--primary) / 0.4);
-      color: hsl(var(--primary));
-    }
-
-    /* Page Content Container */
-    .content-container {
-      flex: 1;
-      padding: 32px 36px 64px 36px;
-      width: 100%;
-      margin: 0;
-    }
-    @media (max-width: 768px) {
-      .content-container {
-        padding: 20px 18px 48px 18px;
-      }
-    }
-
-    /* Section Header */
-    .section-header {
-      margin-bottom: 28px;
-    }
-    .section-header h2 {
-      font-size: 24px;
-      font-weight: 800;
-      letter-spacing: -0.025em;
-      color: hsl(var(--foreground));
-      margin-bottom: 4px;
-    }
-    .section-header p {
-      font-size: 14px;
-      color: hsl(var(--muted-foreground));
-    }
-
-    /* 4 Top Stat Cards */
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 18px;
-      margin-bottom: 28px;
-    }
-    @media (max-width: 1100px) {
-      .stats-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
-    }
-    @media (max-width: 600px) {
-      .stats-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .stat-card {
-      padding: 20px;
-      border-radius: var(--radius);
-      transition: border-color 0.25s ease, transform 0.25s ease;
-    }
-    .stat-card:hover {
-      border-color: hsl(var(--primary) / 0.45);
-      transform: translateY(-2px);
-    }
-    .stat-card-top {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      margin-bottom: 12px;
-    }
-    .stat-icon-wrap {
-      width: 42px;
-      height: 42px;
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .stat-tone-amber { background: hsl(var(--primary) / 0.15); color: hsl(var(--primary)); }
-    .stat-tone-cyan { background: hsl(var(--accent) / 0.15); color: hsl(var(--accent)); }
-    .stat-tone-green { background: rgba(16, 185, 129, 0.15); color: #10b981; }
-    .stat-tone-purple { background: rgba(168, 85, 247, 0.15); color: #a855f7; }
-
-    .stat-meta-label {
-      font-size: 12px;
-      font-weight: 600;
-      color: hsl(var(--muted-foreground));
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-    .stat-value {
-      font-size: 28px;
-      font-weight: 800;
-      color: hsl(var(--foreground));
-      line-height: 1.1;
-      margin-top: 4px;
-      font-variant-numeric: tabular-nums;
-    }
-    .stat-subtext {
-      font-size: 12px;
-      color: hsl(var(--muted-foreground));
-      margin-top: 4px;
-    }
-
-    /* Live Activity / Last Run Banner */
-    .activity-banner {
-      padding: 16px 22px;
-      border-radius: var(--radius);
-      margin-bottom: 28px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 14px;
-    }
-    .activity-banner-left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 13px;
-      font-weight: 600;
-      color: hsl(var(--foreground));
-    }
-    .pulse-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: hsl(var(--accent));
-      box-shadow: 0 0 10px hsl(var(--accent));
-      animation: pulseGlow 1.8s infinite;
-    }
-    @keyframes pulseGlow {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.85); }
-    }
-    .metrics-chips {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .metric-chip {
-      padding: 3px 9px;
-      border-radius: 6px;
-      background: hsl(var(--secondary) / 0.6);
-      border: 1px solid hsl(var(--border) / 0.5);
-      font-size: 12px;
-      color: hsl(var(--muted-foreground));
-    }
-    .metric-chip strong {
-      color: hsl(var(--foreground));
-    }
-
-    /* Filter Chips Bar (Horizontal Tabs) */
-    .filters-bar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 24px;
-      flex-wrap: wrap;
-    }
-    .filter-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 14px;
-      border-radius: 9999px;
-      border: 1px solid hsl(var(--border));
-      background: hsl(var(--card) / 0.7);
-      color: hsl(var(--muted-foreground));
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.18s ease;
-    }
-    .filter-chip:hover {
-      color: hsl(var(--foreground));
-      background: hsl(var(--secondary));
-      border-color: hsl(var(--border));
-    }
-    .filter-chip.active {
-      color: hsl(var(--primary));
-      background: hsl(var(--primary) / 0.12);
-      border-color: hsl(var(--primary) / 0.4);
-      font-weight: 600;
-    }
-    .filter-chip-count {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 0 6px;
-      border-radius: 9999px;
-      background: hsl(var(--secondary));
-      color: hsl(var(--muted-foreground));
-    }
-    .filter-chip.active .filter-chip-count {
-      background: hsl(var(--primary));
-      color: hsl(var(--primary-foreground));
-    }
-
-    /* Topic Cards Grid */
-    .topics-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 20px;
-    }
-    @media (max-width: 1200px) {
-      .topics-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
-    }
-    @media (max-width: 720px) {
-      .topics-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    /* Topic Card */
-    .topic-card {
-      border-radius: var(--radius);
-      padding: 22px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      transition: all 0.22s ease;
-      position: relative;
-    }
-    .topic-card:hover {
-      border-color: hsl(var(--border));
-      box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.4);
-      transform: translateY(-2px);
-    }
-
-    .topic-card-header {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-
-    .topic-title {
-      font-size: 15px;
-      font-weight: 700;
-      color: hsl(var(--foreground));
-      line-height: 1.35;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-
-    /* Score Pill */
-    .score-badge {
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 700;
-      font-family: 'JetBrains Mono', monospace;
-      flex-shrink: 0;
-      line-height: 1.2;
-    }
-    .score-high {
-      background: rgba(16, 185, 129, 0.15);
-      border: 1px solid rgba(16, 185, 129, 0.35);
-      color: #10b981;
-    }
-    .score-mid {
-      background: hsl(var(--primary) / 0.15);
-      border: 1px solid hsl(var(--primary) / 0.35);
-      color: hsl(var(--primary));
-    }
-    .score-low {
-      background: rgba(148, 163, 184, 0.12);
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      color: #94a3b8;
-    }
-
-    /* Meta Line */
-    .topic-meta {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      color: hsl(var(--muted-foreground));
-      margin-bottom: 14px;
-      flex-wrap: wrap;
-    }
-
-    .meta-divider {
-      color: hsl(var(--border));
-    }
-
-    /* Status Badges */
-    .status-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 2px 8px;
-      border-radius: 9999px;
-      font-size: 11px;
-      font-weight: 600;
-      line-height: 1.3;
-    }
-    .status-badge-needs-verification {
-      background: hsl(var(--primary) / 0.15);
-      border: 1px solid hsl(var(--primary) / 0.4);
-      color: hsl(var(--primary));
-    }
-    .status-badge-verified {
-      background: hsl(var(--accent) / 0.15);
-      border: 1px solid hsl(var(--accent) / 0.4);
-      color: hsl(var(--accent));
-    }
-    .status-badge-approved {
-      background: rgba(16, 185, 129, 0.15);
-      border: 1px solid rgba(16, 185, 129, 0.4);
-      color: #10b981;
-    }
-    .status-badge-rejected {
-      background: hsl(var(--destructive) / 0.15);
-      border: 1px solid hsl(var(--destructive) / 0.4);
-      color: hsl(var(--destructive));
-    }
-    .status-badge-duplicate {
-      background: rgba(168, 85, 247, 0.15);
-      border: 1px solid rgba(168, 85, 247, 0.4);
-      color: #a855f7;
-    }
-
-    /* Summary Text */
-    .topic-summary {
-      font-size: 13px;
-      color: hsl(var(--muted-foreground));
-      line-height: 1.6;
-      margin-bottom: 14px;
-    }
-    .topic-summary.clamped {
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-
-    .btn-toggle-more {
-      background: none;
-      border: none;
-      color: hsl(var(--primary));
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      padding: 0;
-      margin-top: 4px;
-      display: inline-block;
-    }
-    .btn-toggle-more:hover {
-      text-decoration: underline;
-    }
-
-    /* Expandable Inspection Drawer inside card */
-    .topic-details-drawer {
-      display: none;
-      margin-top: 14px;
-      padding-top: 14px;
-      border-top: 1px solid hsl(var(--border) / 0.6);
-      flex-direction: column;
-      gap: 12px;
-    }
-    .topic-details-drawer.open {
-      display: flex;
-    }
-
-    .detail-block-title {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: hsl(var(--muted-foreground));
-      margin-bottom: 4px;
-    }
-
-    .detail-points-list {
-      list-style-type: none;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .detail-points-list li {
-      font-size: 12px;
-      color: hsl(var(--foreground));
-      display: flex;
-      align-items: flex-start;
-      gap: 6px;
-      line-height: 1.45;
-    }
-    .detail-points-list li::before {
-      content: "•";
-      color: hsl(var(--primary));
-      font-weight: 700;
-    }
-
-    .detail-sources-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-top: 4px;
-    }
-
-    .source-link-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: hsl(var(--secondary) / 0.8);
-      border: 1px solid hsl(var(--border));
-      color: hsl(var(--foreground));
-      font-size: 11px;
-      font-weight: 500;
-      text-decoration: none;
-      transition: all 0.18s ease;
-    }
-    .source-link-tag:hover {
-      border-color: hsl(var(--accent));
-      color: hsl(var(--accent));
-    }
-
-    .source-missing-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      border-radius: 6px;
-      background: hsl(var(--primary) / 0.1);
-      border: 1px solid hsl(var(--primary) / 0.3);
-      color: hsl(var(--primary));
-      font-size: 11px;
-      font-weight: 500;
-    }
-
-    /* Actions Row */
-    .topic-actions {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 8px;
-      margin-top: 16px;
-      padding-top: 14px;
-      border-top: 1px solid hsl(var(--border) / 0.4);
-    }
-
-    .btn-action {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 6px 12px;
-      border-radius: 7px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.18s ease;
-      border: 1px solid transparent;
-      font-family: inherit;
-    }
-
-    .btn-action-approve {
-      background: rgba(16, 185, 129, 0.15);
-      border-color: rgba(16, 185, 129, 0.4);
-      color: #10b981;
-    }
-    .btn-action-approve:hover {
-      background: rgba(16, 185, 129, 0.28);
-    }
-
-    .btn-action-reject {
-      background: hsl(var(--destructive) / 0.12);
-      border-color: hsl(var(--destructive) / 0.35);
-      color: hsl(var(--destructive));
-    }
-    .btn-action-reject:hover {
-      background: hsl(var(--destructive) / 0.22);
-    }
-
-    /* Studio / Modal / Secondary Views */
-    .view-container {
-      display: none;
-    }
-    .view-container.active {
-      display: block;
-    }
-
-    /* Studio / Run View */
-    .studio-panel {
-      padding: 28px;
-      border-radius: var(--radius);
-      margin-bottom: 24px;
-    }
-    .studio-field {
-      margin-bottom: 18px;
-    }
-    .studio-field label {
-      display: block;
-      font-size: 13px;
-      font-weight: 600;
-      margin-bottom: 6px;
-      color: hsl(var(--foreground));
-    }
-    .studio-input {
-      width: 100%;
-      padding: 10px 14px;
-      border-radius: 8px;
-      border: 1px solid hsl(var(--border));
-      background: hsl(var(--card));
-      color: hsl(var(--foreground));
-      font-size: 13px;
-      font-family: inherit;
-      outline: none;
-    }
-    .studio-input:focus {
-      border-color: hsl(var(--primary));
-    }
-
-    /* Toast Notification Stack */
-    #toast-container {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      z-index: 100;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      pointer-events: none;
-      max-width: 380px;
-      width: 100%;
-    }
-
-    .toast-box {
-      pointer-events: auto;
-      padding: 14px 18px;
-      border-radius: 10px;
-      border: 1px solid hsl(var(--border));
-      background: hsl(var(--card));
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-      animation: toastIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-    @keyframes toastIn {
-      from { transform: translateY(16px); opacity: 0; }
-      to { transform: translateY(0); opacity: 1; }
-    }
-    .toast-title {
-      font-size: 13px;
-      font-weight: 700;
-      color: hsl(var(--foreground));
-    }
-    .toast-desc {
-      font-size: 12px;
-      color: hsl(var(--muted-foreground));
-      margin-top: 2px;
-    }
-
-    /* Empty State */
-    .empty-state {
-      grid-column: 1 / -1;
-      text-align: center;
-      padding: 64px 20px;
-      border-radius: var(--radius);
-      color: hsl(var(--muted-foreground));
-    }
-    .empty-icon {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      background: hsl(var(--secondary));
-      color: hsl(var(--muted-foreground));
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin: 0 auto 16px auto;
-    }
-
-    /* Skeleton Placeholder */
-    .skeleton-card {
-      padding: 22px;
-      border-radius: var(--radius);
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .sk-line {
-      height: 14px;
-      border-radius: 4px;
-      background: hsl(var(--secondary) / 0.7);
-      animation: pulse 1.6s infinite ease-in-out;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 0.5; }
-      50% { opacity: 0.9; }
-    }
-  </style>
+  <link rel="stylesheet" href="/static/styles.css?v=vantage-21" />
 </head>
 <body>
 
-  <!-- Subtle Film Grain Overlay -->
-  <div class="grain-overlay" aria-hidden="true"></div>
 
   <div class="app-layout">
+    <aside class="sidebar" aria-label="Workspace navigation">
+      <a class="sidebar-brand" href="/" aria-label="Research desk home"><span class="sidebar-logo"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h6l3 4h7v12H4z"/><path d="M8 12h8M8 16h5"/></svg></span><span>Research desk<small>RESEARCH OPERATIONS</small></span></a>
+      <div class="sidebar-label">WORKSPACE</div>
+      <nav class="workspace-tabs" aria-label="Research workspace">
+        <button id="nav-overview" class="nav-btn active" aria-pressed="true" onclick="navigateView('overview')"><span class="nav-symbol" aria-hidden="true">&#9638;</span>Review inbox</button>
+        <span class="sidebar-label">OPERATIONS</span>
+        <button id="nav-run" class="nav-btn" aria-pressed="false" onclick="navigateView('run')"><span class="nav-symbol" aria-hidden="true">&#9881;</span>Research settings</button>
+        <button id="nav-monitoring" class="nav-btn" aria-pressed="false" onclick="navigateView('monitoring')"><span class="nav-symbol" aria-hidden="true">&#9719;</span>Run history</button>
+      </nav>          <button id="run-research-btn" class="btn-run-primary" onclick="triggerResearch()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="5 3 19 12 5 21 5 3"/>
+            </svg>
+            <span id="run-btn-text">Run Research</span>
+          </button>
+    </aside>
+
 
     <!-- -----------------------------------------------------------
          Main App View (Full Available Width for Dashboard Embedding)
          ----------------------------------------------------------- -->
-    <div class="main-area">
-
-      <!-- Sticky Topbar -->
-      <header class="topbar" data-testid="topbar">
+    <div class="main-area"><header class="topbar" data-testid="topbar">
         <div class="topbar-left">
+          <span class="workspace-brand">Workspace <span aria-hidden="true">/</span> <strong>Research</strong></span>
           <!-- Search Input -->
           <div class="search-box">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
             <input
-              type="text"
+              type="search"
               id="global-search"
+              name="research-topic-query"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              data-lpignore="true"
+              data-1p-ignore
               placeholder="Search topics, claims, or sources..."
               aria-label="Search topics"
-              oninput="handleSearch(this.value)"
+              oninput="handleSearch(this.value, event)"
+              onsearch="handleSearch(this.value, event)"
             />
           </div>
         </div>
 
         <div class="topbar-right">
+          <details id="access-key-panel" class="access-key-panel"><summary>Access key</summary>
+            <form autocomplete="off" onsubmit="event.preventDefault(); connectAgent()">
+              <label>Access key <input id="access-key" name="agent-access-token" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore /></label>
+              <button type="submit">Connect</button>
+            </form>
+          </details>
           <!-- Export Approved CSV in Topbar -->
           <a
             id="export-btn"
             class="topbar-export-btn"
-            href="/export?status=Approved&format=csv"
+            href="/export?status=Approved&format=csv" onclick="downloadExport(event)"
             download="research_export.csv"
             title="Export Approved topics as CSV"
           >
@@ -1092,35 +77,32 @@
             <span>Export CSV</span>
           </a>
 
-          <button class="theme-toggle-btn" onclick="toggleTheme()" title="Toggle Dark/Light Mode">
+          <button class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle color theme" title="Toggle Dark/Light Mode">
             <svg id="theme-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
             </svg>
           </button>
 
-          <button id="run-research-btn" class="btn-run-primary" onclick="triggerResearch()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="5 3 19 12 5 21 5 3"/>
-            </svg>
-            <span id="run-btn-text">Run Research</span>
-          </button>
+
         </div>
       </header>
 
+      <!-- Sticky Topbar -->
+
+
       <!-- Main Container Body -->
       <main class="content-container">
-
-        <!-- VIEW 1: RESEARCH OVERVIEW / COMMAND CENTER (Default) -->
+<!-- VIEW 1: RESEARCH OVERVIEW / COMMAND CENTER (Default) -->
         <div id="view-overview" class="view-container active">
-          <!-- Section Title -->
-          <div class="section-header">
-            <h2>Research Overview</h2>
-            <p>Live pulse of your autonomous research engine — runs, flags, and verification health at a glance.</p>
+          <div class="overview-composition"><div class="section-header">
+            <span class="section-eyebrow"><span aria-hidden="true">&#9679;</span> YOUR RESEARCH WORKSPACE</span>
+            <h2>Overview</h2>
+            <p>Your research workspace. Review discoveries, check evidence, and track every run.</p><div class="hero-actions"><a href="#research-library" class="hero-primary">Review research <span aria-hidden="true">&#8594;</span></a><button onclick="navigateView('run')">Research settings</button></div>
           </div>
 
           <!-- 4 Stat Cards Row -->
-          <div class="stats-grid">
-            <div class="glass-panel stat-card">
+          <div class="overview-visual"><div class="floating-review"><span class="review-check" aria-hidden="true">&#10003;</span><div><strong id="hero-pending">Loading research</strong><small>In your review queue</small></div></div><div class="collection-card-label"><span>Research desk</span><span class="collection-tag">LIVE COLLECTION</span></div><div class="stats-grid">
+            <div class="glass-panel stat-card"><button class="stat-shortcut" onclick="openOverviewQueue('')" aria-label="Open all saved topics"></button>
               <div class="stat-card-top">
                 <div>
                   <div class="stat-meta-label">Total Topics</div>
@@ -1132,10 +114,10 @@
                   </svg>
                 </div>
               </div>
-              <div class="stat-subtext">+18.4% this week</div>
+              <div class="stat-subtext">All saved research</div>
             </div>
 
-            <div class="glass-panel stat-card">
+            <div class="glass-panel stat-card"><button class="stat-shortcut" onclick="openOverviewQueue('Needs Verification')" aria-label="Open topics needing verification"></button>
               <div class="stat-card-top">
                 <div>
                   <div class="stat-meta-label">Needs Verification</div>
@@ -1150,7 +132,7 @@
               <div class="stat-subtext">Awaiting human review</div>
             </div>
 
-            <div class="glass-panel stat-card">
+            <div class="glass-panel stat-card"><button class="stat-shortcut" onclick="openOverviewQueue('Approved')" aria-label="Open approved topics"></button>
               <div class="stat-card-top">
                 <div>
                   <div class="stat-meta-label">Approved</div>
@@ -1165,7 +147,7 @@
               <div class="stat-subtext">Ready for content generation</div>
             </div>
 
-            <div class="glass-panel stat-card">
+            <div class="glass-panel stat-card"><button class="stat-shortcut" onclick="openOverviewQueue('Duplicate')" aria-label="Open duplicate topics"></button>
               <div class="stat-card-top">
                 <div>
                   <div class="stat-meta-label">Duplicates</div>
@@ -1177,15 +159,16 @@
                   </svg>
                 </div>
               </div>
-              <div class="stat-subtext">>85% title similarity clusters</div>
+              <div class="stat-subtext">Flagged by duplicate checks</div>
             </div>
           </div>
 
+          <div class="collection-card-footer"><span>DISCOVER &nbsp; / &nbsp; VERIFY &nbsp; / &nbsp; APPROVE</span><span class="collection-circles" aria-hidden="true"><i></i><i></i></span></div><div class="floating-workflow"><span aria-hidden="true">&#8599;</span> From research to content</div></div></div>
           <!-- Last Run Metrics Banner -->
           <div class="glass-panel activity-banner" id="last-run-banner">
             <div class="activity-banner-left">
               <div class="pulse-dot"></div>
-              <span>Autonomous Agent Status: Idle / Ready</span>
+              <span id="lr-status">Loading last run...</span>
             </div>
             <div class="metrics-chips">
               <span class="metric-chip">Found: <strong id="lr-found">0</strong></span>
@@ -1196,10 +179,12 @@
             </div>
           </div>
 
+      <section class="collection-workspace" aria-label="Research collection">
+          <div id="research-library" class="library-heading"><div><span class="panel-eyebrow">YOUR WORKING COLLECTION</span><h3>Research library<span class="heading-period">.</span></h3></div><span>Open a topic to review its sources and evidence</span></div>
           <!-- Horizontal Status Filter Tabs -->
           <div class="filters-bar" aria-label="Filter Topics">
             <button class="filter-chip active" data-filter="Pending" onclick="setTopicFilter('Pending', this)">
-              <span>Overview (Active Inbox)</span>
+              <span>Awaiting review</span>
               <span class="filter-chip-count" id="chip-count-pending">0</span>
             </button>
             <button class="filter-chip" data-filter="Needs Verification" onclick="setTopicFilter('Needs Verification', this)">
@@ -1207,7 +192,7 @@
               <span class="filter-chip-count" id="chip-count-needs-verification">0</span>
             </button>
             <button class="filter-chip" data-filter="Verified" onclick="setTopicFilter('Verified', this)">
-              <span>Verified</span>
+              <span>Source supported</span>
               <span class="filter-chip-count" id="chip-count-verified">0</span>
             </button>
             <button class="filter-chip" data-filter="Approved" onclick="setTopicFilter('Approved', this)">
@@ -1223,26 +208,147 @@
               <span class="filter-chip-count" id="chip-count-duplicate">0</span>
             </button>
             <button class="filter-chip" data-filter="All" onclick="setTopicFilter('All', this)">
-              <span>All Raw Topics</span>
+              <span>All topics</span>
               <span class="filter-chip-count" id="chip-count-all">0</span>
             </button>
           </div>
 
-          <!-- Grid of Topics -->
-          <div class="topics-grid" id="topics-list-container">
-            <!-- Skeleton cards injected here on load -->
-          </div>
+          <!-- Results Area with Live Progress Flow Overlay -->
+          <div class="results-wrapper" id="results-wrapper">
+            <!-- Progress Overlay (Hidden by default) -->
+            <div class="progress-overlay hidden" id="progress-overlay" role="status" aria-live="polite">
+              <div class="progress-card" id="progress-card-element">
+
+                <!-- RUNNING VIEW -->
+                <div id="progress-running-view">
+                  <!-- Header: Title, elapsed timer, percentage -->
+                  <div class="progress-card-header">
+                    <div class="progress-title-group">
+                      <span class="progress-live-pulse" aria-hidden="true"></span>
+                      <h3 class="progress-card-title">Research in progress</h3>
+                    </div>
+                    <div class="progress-header-meta">
+                      <span class="progress-timer-badge" id="progress-elapsed">00:00</span>
+                      <span class="progress-percentage-badge" id="progress-percent">0%</span>
+                    </div>
+                  </div>
+
+                  <!-- Animated Progress Bar with subtle shimmer -->
+                  <div class="progress-track" aria-hidden="true">
+                    <div class="progress-bar" id="progress-bar-fill"></div>
+                  </div>
+
+                  <!-- Horizontal Stepper (6 steps) -->
+                  <div class="cancel-research-controls"><button id="cancel-research-btn" class="topic-control-button" onclick="cancelResearch()">Cancel research</button><span id="cancel-research-note" role="status"></span></div>
+                  <div class="stepper-container">
+                    <div class="stepper-line-track"></div>
+                    <div class="stepper-line-fill" id="stepper-line-fill"></div>
+                    <div class="stepper-steps-row" id="stepper-steps-row">
+                      <!-- Rendered dynamically via JavaScript -->
+                    </div>
+                  </div>
+
+                  <!-- Live Detail Box -->
+                  <div class="progress-detail-box" id="progress-detail-box">
+                    <span class="progress-detail-prompt" aria-hidden="true">›</span>
+                    <span class="progress-detail-text" id="progress-detail-text">Initializing research sources...</span>
+                  </div>
+
+                  <!-- Row of 4 Live Counters -->
+                  <div class="progress-counters-grid">
+                    <div class="counter-card">
+                      <div class="counter-label">Sources checked</div>
+                      <div class="counter-num"><span id="cnt-sources-checked">0</span><span class="counter-total">/11</span></div>
+                    </div>
+                    <div class="counter-card">
+                      <div class="counter-label">Articles found</div>
+                      <div class="counter-num" id="cnt-articles-found">0</div>
+                    </div>
+                    <div class="counter-card">
+                      <div class="counter-label">Duplicates skipped</div>
+                      <div class="counter-num" id="cnt-duplicates-skipped">0</div>
+                    </div>
+                    <div class="counter-card">
+                      <div class="counter-label">Records saved</div>
+                      <div class="counter-num" id="cnt-records-saved">0</div>
+                    </div>
+                  </div>
+
+                  <!-- Approved Source Chips -->
+                  <div class="progress-sources-section">
+                    <div class="progress-sources-title">Approved Sources</div>
+                    <div class="progress-chips-row" id="progress-chips-row">
+                      <!-- Rendered dynamically via JavaScript -->
+                    </div>
+                  </div>
+
+                  <!-- Hidden Error Line -->
+                  <div class="progress-error-line" id="progress-error-line"></div>
+                </div>
+
+                <!-- SUCCESS VIEW (FINISH STATE) -->
+                <div id="progress-success-view" class="progress-finish-view" style="display: none;">
+                  <div class="finish-icon-wrap">
+                    <div class="finish-icon-ring">
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="20 6 9 17 4 12"/>
+                      </svg>
+                    </div>
+                  </div>
+                  <h3 class="finish-title">Research Complete</h3>
+                  <p class="finish-summary" id="finish-summary-line">0 new topics · 0 duplicates skipped · 0 need verification</p>
+                  <p class="finish-time" id="finish-time-line">Completed in 00:00</p>
+
+                  <div class="finish-actions">
+                    <button class="btn-view-results" id="btn-view-results" onclick="handleFinishViewResults()">
+                      <span>View results</span>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                        <polyline points="12 5 19 12 12 19"></polyline>
+                      </svg>
+                    </button>
+                    <span class="finish-countdown" id="finish-countdown-text">Auto-closing in 8s...</span>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+            <!-- Grid of Topics -->
+            <div class="queue-tools"><details class="advanced-filters">
+            <summary>Filter by source or publication date</summary>
+            <div class="topic-filter-controls">
+              <label for="source-filter">Source <input id="source-filter" type="search" autocomplete="off" placeholder="All publishers" oninput="resetTopicPage()" /></label>
+              <label for="date-from">Published from <input id="date-from" type="date" onchange="resetTopicPage()" /></label>
+              <label for="date-until">Through <input id="date-until" type="date" onchange="resetTopicPage()" /></label>
+              <button class="topic-control-button" onclick="clearTopicFilters()">Clear filters</button>
+            </div>
+            </details><div class="topic-pagination">
+              <button class="topic-control-button" id="undo-review" hidden onclick="undoReview()">Undo last decision</button>
+              <button class="topic-control-button" id="page-prev" onclick="changePage(-1)">Previous</button>
+              <span id="page-label" aria-live="polite"></span>
+              <button class="topic-control-button" id="page-next" onclick="changePage(1)">Next</button>
+            </div></div><p id="active-filters" class="active-filter-summary" aria-live="polite"></p>
+            <div class="review-workspace">
+              <section class="inbox-pane" aria-label="Research topics"><div class="table-heading" aria-hidden="true"><span>RESEARCH TOPIC</span><span>SOURCE / DATE</span><span>REVIEW STATUS</span><span>EVIDENCE COVERAGE</span><span></span></div><div class="topics-grid" id="topics-list-container"></div></section>
+              <dialog id="research-reader" class="research-reader" aria-label="Research review" onclose="restoreToastContainer()" onclick="handleResearchBackdrop(event)">
+                <div class="reader-toolbar"><span><span class="reader-indicator"></span> Research review</span><div><span id="reader-position"></span><button id="reader-prev" onclick="moveResearchSelection(-1)" aria-label="Read previous topic">&#8593;</button><button id="reader-next" onclick="moveResearchSelection(1)" aria-label="Read next topic">&#8595;</button><button class="reader-close" onclick="closeResearchReader()" aria-label="Close research review">&#10005;</button></div></div>
+                <div id="reader-actions" class="reader-actions" hidden></div>
+                <div id="reader-content" aria-live="polite"><div class="reader-placeholder">Select a topic to begin your review.</div></div>
+              </dialog>
+            </div>
+          </div></section>
         </div>
 
         <!-- VIEW 2: RUN ANALYSIS / AI STUDIO -->
         <div id="view-run" class="view-container">
           <div class="section-header">
-            <h2>AI Analysis Studio</h2>
-            <p>Trigger custom crawling parameters, search depths, and real-time synthesis sweeps.</p>
+            <span class="section-eyebrow">DISCOVERY</span><h2>Set up the next research run</h2>
+            <p>Set the scope of the next research run. Each topic includes sources, supporting passages, and a review decision.</p>
           </div>
           <div class="glass-panel studio-panel">
             <div class="studio-field">
-              <label for="run-max-topics">Maximum Topics to Ingest</label>
+              <label for="run-max-topics">Maximum topics to research</label>
               <input type="number" id="run-max-topics" class="studio-input" value="10" min="1" max="50" />
             </div>
             <div style="display: flex; gap: 12px; margin-top: 20px;">
@@ -1250,10 +356,10 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="5 3 19 12 5 21 5 3"/>
                 </svg>
-                <span>Launch Analysis Agent Now</span>
+                <span>Start Research</span>
               </button>
               <button class="btn-export-link" style="width: auto; padding: 0 16px;" onclick="navigateView('overview')">
-                <span>View Results in Command Center</span>
+                <span>Return to review inbox</span>
               </button>
             </div>
           </div>
@@ -1262,17 +368,18 @@
         <!-- VIEW 3: AUTO-RESEARCH MONITOR (24H) -->
         <div id="view-monitoring" class="view-container">
           <div class="section-header">
-            <h2>Auto-Research Monitor</h2>
-            <p>The agent works while you sleep — scheduled crawls, verification sweeps, and dedup scans over the next 24 hours.</p>
+            <span class="section-eyebrow">ACTIVITY</span><h2>Schedule and run history</h2>
+            <p>See when research runs next and review the outcome of previous runs.</p>
           </div>
           <div class="glass-panel studio-panel" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px;">
             <div>
               <div style="font-size: 13px; color: hsl(var(--muted-foreground)); text-transform: uppercase; font-weight: 700;">Scheduled Daily Cycle</div>
-              <div style="font-size: 24px; font-weight: 800; color: hsl(var(--foreground)); margin-top: 4px;">Runs Daily at 09:00 AM</div>
-              <div style="font-size: 13px; color: hsl(var(--muted-foreground)); margin-top: 4px;">BackgroundScheduler with automatic 24-hour catch-up run enabled.</div>
+              <div id="schedule-time" style="font-size: 24px; font-weight: 800; margin-top: 4px;">Loading schedule...</div>
+              <div id="schedule-detail" style="font-size: 13px; margin-top: 4px;"></div>
             </div>
             <button class="btn-run-primary" onclick="triggerResearch()">Trigger Immediate Run</button>
           </div>
+          <div class="glass-panel studio-panel"><h3>Recent runs</h3><button class="topic-control-button" onclick="loadRunHistory()">Refresh history</button><div id="run-history" aria-live="polite"></div></div>
         </div>
 
       </main>
@@ -1285,484 +392,6 @@
   <!-- -------------------------------------------------------------
        Client-Side JavaScript Application Logic
        ------------------------------------------------------------- -->
-  <script>
-    // State
-    let allTopics = [];
-    let currentFilter = "Pending";
-    let searchQuery = "";
-    let activeNav = "overview";
-
-    /* -----------------------------------------------------------
-       DOM & Theme Initialization
-       ----------------------------------------------------------- */
-    document.addEventListener("DOMContentLoaded", () => {
-      // Check stored theme
-      const savedTheme = localStorage.getItem("research_theme") || "dark";
-      if (savedTheme === "light") {
-        document.documentElement.classList.remove("dark");
-        document.documentElement.classList.add("light");
-      }
-      loadTopics();
-    });
-
-    function toggleTheme() {
-      const isDark = document.documentElement.classList.contains("dark");
-      if (isDark) {
-        document.documentElement.classList.remove("dark");
-        document.documentElement.classList.add("light");
-        localStorage.setItem("research_theme", "light");
-      } else {
-        document.documentElement.classList.remove("light");
-        document.documentElement.classList.add("dark");
-        localStorage.setItem("research_theme", "dark");
-      }
-    }
-
-    /* Navigation & Views */
-    function navigateView(viewName) {
-      activeNav = viewName;
-
-      // Update sidebar nav active buttons if present
-      document.querySelectorAll(".nav-btn").forEach(btn => btn.classList.remove("active"));
-      const activeBtn = document.getElementById(`nav-${viewName}`);
-      if (activeBtn) activeBtn.classList.add("active");
-
-      // Hide all views
-      document.querySelectorAll(".view-container").forEach(v => v.classList.remove("active"));
-
-      if (viewName === "overview") {
-        document.getElementById("view-overview").classList.add("active");
-        setTopicFilter("Pending");
-      } else if (viewName === "verifications") {
-        document.getElementById("view-overview").classList.add("active");
-        setTopicFilter("Needs Verification");
-      } else if (viewName === "approvals") {
-        document.getElementById("view-overview").classList.add("active");
-        setTopicFilter("Approved");
-      } else if (viewName === "duplicates") {
-        document.getElementById("view-overview").classList.add("active");
-        setTopicFilter("Duplicate");
-      } else if (viewName === "run") {
-        document.getElementById("view-run").classList.add("active");
-      } else if (viewName === "monitoring") {
-        document.getElementById("view-monitoring").classList.add("active");
-      }
-    }
-
-    function setTopicFilter(filterName, btnEl) {
-      currentFilter = filterName;
-
-      // Update horizontal filter chips
-      document.querySelectorAll(".filter-chip").forEach(chip => {
-        if (chip.getAttribute("data-filter") === filterName) {
-          chip.classList.add("active");
-        } else {
-          chip.classList.remove("active");
-        }
-      });
-
-      applyFiltersAndRender();
-    }
-
-    function handleSearch(query) {
-      searchQuery = (query || "").trim().toLowerCase();
-      applyFiltersAndRender();
-    }
-
-    /* -----------------------------------------------------------
-       Fetching Topics (GET /topics)
-       ----------------------------------------------------------- */
-    async function loadTopics() {
-      renderSkeletons();
-      try {
-        const res = await fetch("/topics");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        allTopics = await res.json();
-        updateCounts();
-        applyFiltersAndRender();
-      } catch (err) {
-        showToast("Error loading topics", err.message, "error");
-        document.getElementById("topics-list-container").innerHTML = `
-          <div class="glass-panel empty-state">
-            <div class="empty-icon">!</div>
-            <h3>Unable to connect to research agent</h3>
-            <p>Ensure your FastAPI backend is running on port 8000.</p>
-            <button class="btn-run-primary" style="margin-top: 14px;" onclick="loadTopics()">Retry</button>
-          </div>
-        `;
-      }
-    }
-
-    /* -----------------------------------------------------------
-       Stats & Badges Counters
-       ----------------------------------------------------------- */
-    function updateCounts() {
-      const counts = {
-        total: allTopics.length,
-        needsVerification: 0,
-        verified: 0,
-        approved: 0,
-        rejected: 0,
-        duplicate: 0
-      };
-
-      allTopics.forEach(t => {
-        if (t.status === "Approved") counts.approved++;
-        else if (t.status === "Rejected") counts.rejected++;
-        else if (t.status === "Verified") counts.verified++;
-        else if (t.status === "Duplicate") counts.duplicate++;
-        else counts.needsVerification++;
-      });
-
-      // Top Stat Cards
-      document.getElementById("stat-total").textContent = counts.total.toLocaleString();
-      document.getElementById("stat-needs-verification").textContent = counts.needsVerification.toLocaleString();
-      document.getElementById("stat-approved").textContent = counts.approved.toLocaleString();
-      document.getElementById("stat-duplicate").textContent = counts.duplicate.toLocaleString();
-
-      // Sidebar Badges
-      const navVer = document.getElementById("nav-count-verifications");
-      if (navVer) navVer.textContent = counts.needsVerification.toLocaleString();
-      const navApp = document.getElementById("nav-count-approvals");
-      if (navApp) navApp.textContent = counts.approved.toLocaleString();
-      const navDup = document.getElementById("nav-count-duplicates");
-      if (navDup) navDup.textContent = counts.duplicate.toLocaleString();
-
-      // Horizontal Chip Badges
-      const nonDupTotal = counts.total - counts.duplicate;
-      const pendingCount = counts.needsVerification + counts.verified;
-      const chipPending = document.getElementById("chip-count-pending");
-      if (chipPending) chipPending.textContent = pendingCount.toLocaleString();
-
-      document.getElementById("chip-count-all").textContent = nonDupTotal.toLocaleString();
-      document.getElementById("chip-count-needs-verification").textContent = counts.needsVerification.toLocaleString();
-      document.getElementById("chip-count-verified").textContent = counts.verified.toLocaleString();
-      document.getElementById("chip-count-approved").textContent = counts.approved.toLocaleString();
-      document.getElementById("chip-count-rejected").textContent = counts.rejected.toLocaleString();
-      document.getElementById("chip-count-duplicate").textContent = counts.duplicate.toLocaleString();
-    }
-
-    /* -----------------------------------------------------------
-       Render Topics Cards Grid
-       ----------------------------------------------------------- */
-    function applyFiltersAndRender() {
-      const container = document.getElementById("topics-list-container");
-      let list = allTopics;
-
-      if (currentFilter === "Pending") {
-        // Active Overview inbox: only topics awaiting review (Needs Verification or Verified).
-        // Approved, Rejected, and Duplicates are excluded and only visible in their respective views.
-        list = list.filter(t => t.status === "Needs Verification" || t.status === "Verified" || !t.status);
-      } else if (currentFilter === "All") {
-        list = list.filter(t => t.status !== "Duplicate");
-      } else if (currentFilter === "Needs Verification") {
-        list = list.filter(t => !t.status || t.status === "Needs Verification");
-      } else {
-        list = list.filter(t => t.status === currentFilter);
-      }
-
-      if (searchQuery) {
-        list = list.filter(t => {
-          const title = (t.title || "").toLowerCase();
-          const summary = (t.summary || "").toLowerCase();
-          return title.includes(searchQuery) || summary.includes(searchQuery);
-        });
-      }
-
-      if (!list || list.length === 0) {
-        container.innerHTML = `
-          <div class="glass-panel empty-state">
-            <div class="empty-icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-              </svg>
-            </div>
-            <h3 style="font-size: 16px; font-weight: 700; color: hsl(var(--foreground));">No topics in this view</h3>
-            <p style="font-size: 13px; margin-top: 4px;">No records match your active filter criteria.</p>
-          </div>
-        `;
-        return;
-      }
-
-      container.innerHTML = list.map(topic => {
-        const score = typeof topic.score === "number" ? Math.round(topic.score) : (parseInt(topic.score, 10) || 0);
-        const scoreClass = score >= 70 ? "score-high" : (score >= 40 ? "score-mid" : "score-low");
-        const statusClass = getStatusClass(topic.status);
-        const displayStatus = topic.status || "Needs Verification";
-        const dateStr = topic.published_date || topic.created_at || "Recent";
-        const sourceName = topic.primary_source_name || topic.secondary_source_name || getDomain(topic.source_url) || "Research Source";
-        
-        const showActions = displayStatus === "Needs Verification" || displayStatus === "Verified";
-        const isLongSummary = (topic.summary || "").length > 140;
-
-        // Parse key points
-        const points = (topic.key_points || "")
-          .split("\n")
-          .map(p => p.replace(/^[-*•]\s*/, "").trim())
-          .filter(Boolean);
-
-        return `
-          <article class="glass-panel topic-card" id="topic-card-${topic.id}">
-            <div>
-              <div class="topic-card-header">
-                <h3 class="topic-title" title="${escapeHtml(topic.title)}">${escapeHtml(topic.title)}</h3>
-                <span class="score-badge ${scoreClass}">${score}</span>
-              </div>
-
-              <div class="topic-meta">
-                <span>${escapeHtml(sourceName)}</span>
-                <span class="meta-divider">•</span>
-                <span>${escapeHtml(dateStr)}</span>
-                <span class="meta-divider">•</span>
-                <span class="status-badge ${statusClass}">
-                  <span>●</span>
-                  <span>${escapeHtml(displayStatus)}</span>
-                </span>
-              </div>
-
-              <div class="topic-summary ${isLongSummary ? 'clamped' : ''}" id="summary-${topic.id}">
-                ${escapeHtml(topic.summary || "No summary available.")}
-              </div>
-
-              ${isLongSummary ? `
-                <button class="btn-toggle-more" onclick="toggleSummary(${topic.id}, this)">Read more</button>
-              ` : ''}
-
-              <!-- Expandable Inspection Drawer -->
-              <div class="topic-details-drawer" id="details-${topic.id}">
-                ${points.length > 0 ? `
-                  <div>
-                    <div class="detail-block-title">Key Findings</div>
-                    <ul class="detail-points-list">
-                      ${points.map(pt => `<li>${escapeHtml(pt)}</li>`).join("")}
-                    </ul>
-                  </div>
-                ` : ''}
-
-                ${topic.evidence ? `
-                  <div>
-                    <div class="detail-block-title">Verification Evidence</div>
-                    <div style="font-size: 12px; color: hsl(var(--muted-foreground)); line-height: 1.45;">
-                      ${escapeHtml(topic.evidence)}
-                    </div>
-                  </div>
-                ` : ''}
-
-                <div>
-                  <div class="detail-block-title">Sources</div>
-                  <div class="detail-sources-row">
-                    ${topic.primary_source_url ? `
-                      <a href="${escapeHtml(topic.primary_source_url)}" target="_blank" rel="noopener noreferrer" class="source-link-tag">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                        <span>${escapeHtml(topic.primary_source_name || "Primary Source")}</span>
-                      </a>
-                    ` : `
-                      <span class="source-missing-tag">Original source not found</span>
-                    `}
-
-                    ${topic.secondary_source_url ? `
-                      <a href="${escapeHtml(topic.secondary_source_url)}" target="_blank" rel="noopener noreferrer" class="source-link-tag">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                        <span>${escapeHtml(topic.secondary_source_name || "Secondary Source")}</span>
-                      </a>
-                    ` : ''}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Actions Row -->
-            <div class="topic-actions">
-              <button class="btn-action" style="background: hsl(var(--secondary)); color: hsl(var(--muted-foreground));" onclick="toggleDetails(${topic.id}, this)">
-                <span>Inspect</span>
-              </button>
-              ${showActions ? `
-                <button class="btn-action btn-action-approve" onclick="approveTopic(${topic.id})">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                  <span>Approve</span>
-                </button>
-                <button class="btn-action btn-action-reject" onclick="rejectTopic(${topic.id})">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                  <span>Reject</span>
-                </button>
-              ` : ''}
-            </div>
-          </article>
-        `;
-      }).join("");
-    }
-
-    function toggleSummary(id, btn) {
-      const el = document.getElementById(`summary-${id}`);
-      if (!el) return;
-      if (el.classList.contains("clamped")) {
-        el.classList.remove("clamped");
-        btn.textContent = "Show less";
-      } else {
-        el.classList.add("clamped");
-        btn.textContent = "Read more";
-      }
-    }
-
-    function toggleDetails(id, btn) {
-      const drawer = document.getElementById(`details-${id}`);
-      if (!drawer) return;
-      if (drawer.classList.contains("open")) {
-        drawer.classList.remove("open");
-        btn.innerHTML = `<span>Inspect</span>`;
-      } else {
-        drawer.classList.add("open");
-        btn.innerHTML = `<span>Close</span>`;
-      }
-    }
-
-    /* -----------------------------------------------------------
-       Approve / Reject API Handlers
-       ----------------------------------------------------------- */
-    async function approveTopic(id) {
-      try {
-        const res = await fetch(`/topics/${id}/approve`, { method: "POST" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        
-        // Update local state
-        const topic = allTopics.find(t => t.id === id);
-        if (topic) topic.status = "Approved";
-        
-        showToast("Synthesis approved", "Published to knowledge base with verified audit trail.", "success");
-        updateCounts();
-        applyFiltersAndRender();
-      } catch (err) {
-        showToast("Approval failed", err.message, "error");
-      }
-    }
-
-    async function rejectTopic(id) {
-      try {
-        const res = await fetch(`/topics/${id}/reject`, { method: "POST" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        
-        const topic = allTopics.find(t => t.id === id);
-        if (topic) topic.status = "Rejected";
-        
-        showToast("Synthesis rejected", "Topic removed from active review queue.", "error");
-        updateCounts();
-        applyFiltersAndRender();
-      } catch (err) {
-        showToast("Rejection failed", err.message, "error");
-      }
-    }
-
-    /* -----------------------------------------------------------
-       Trigger Research Run (POST /run?max_topics=10)
-       ----------------------------------------------------------- */
-    async function triggerResearch() {
-      const btn = document.getElementById("run-research-btn");
-      const btnText = document.getElementById("run-btn-text");
-      btn.disabled = true;
-      btnText.textContent = "Running Analysis...";
-
-      showToast("Research Agent Activated", "Crawling primary sources and performing verification sweeps...", "info");
-
-      try {
-        const res = await fetch("/run?max_topics=10", { method: "POST" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const result = await res.json();
-        const counts = result.counts || {};
-
-        // Update latest run banner
-        document.getElementById("lr-found").textContent = counts.found || 0;
-        document.getElementById("lr-saved").textContent = counts.saved || 0;
-        document.getElementById("lr-duplicates").textContent = counts.duplicates || 0;
-        document.getElementById("lr-skipped").textContent = counts.skipped || 0;
-        document.getElementById("lr-rejected").textContent = counts.rejected || 0;
-
-        showToast("Run Complete", `Ingested ${counts.saved || 0} new topics (${counts.duplicates || 0} duplicates flagged).`, "success");
-        await loadTopics();
-      } catch (err) {
-        showToast("Run failed", err.message, "error");
-      } finally {
-        btn.disabled = false;
-        btnText.textContent = "Run Research";
-      }
-    }
-
-    function triggerResearchFromStudio() {
-      triggerResearch();
-      navigateView("overview");
-    }
-
-    /* -----------------------------------------------------------
-       Helpers
-       ----------------------------------------------------------- */
-    function getStatusClass(status) {
-      switch (status) {
-        case "Approved": return "status-badge-approved";
-        case "Rejected": return "status-badge-rejected";
-        case "Verified": return "status-badge-verified";
-        case "Duplicate": return "status-badge-duplicate";
-        default: return "status-badge-needs-verification";
-      }
-    }
-
-    function getDomain(urlStr) {
-      if (!urlStr) return "";
-      try {
-        return new URL(urlStr).hostname.replace(/^www\./, "");
-      } catch (e) {
-        return urlStr;
-      }
-    }
-
-    function escapeHtml(text) {
-      if (!text) return "";
-      return String(text)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
-    }
-
-    function renderSkeletons() {
-      const container = document.getElementById("topics-list-container");
-      container.innerHTML = Array.from({ length: 6 }).map(() => `
-        <div class="glass-panel skeleton-card">
-          <div class="sk-line" style="width: 70%; height: 20px;"></div>
-          <div class="sk-line" style="width: 40%;"></div>
-          <div class="sk-line" style="width: 100%; height: 36px; margin-top: 8px;"></div>
-        </div>
-      `).join("");
-    }
-
-    function showToast(title, desc, type = "info") {
-      const container = document.getElementById("toast-container");
-      const box = document.createElement("div");
-      box.className = "toast-box";
-
-      let iconColor = "hsl(var(--primary))";
-      if (type === "success") iconColor = "#10b981";
-      if (type === "error") iconColor = "hsl(var(--destructive))";
-
-      box.innerHTML = `
-        <div style="color: ${iconColor}; margin-top: 2px;">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-          </svg>
-        </div>
-        <div>
-          <div class="toast-title">${escapeHtml(title)}</div>
-          <div class="toast-desc">${escapeHtml(desc)}</div>
-        </div>
-      `;
-      container.appendChild(box);
-
-      setTimeout(() => {
-        box.style.opacity = "0";
-        box.style.transform = "translateY(10px)";
-        box.style.transition = "all 0.25s ease";
-        setTimeout(() => box.remove(), 250);
-      }, 4200);
-    }
-  </script>
+  <script src="/static/app.js?v=vantage-21" defer></script>
 </body>
 </html>
