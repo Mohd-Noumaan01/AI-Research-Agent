@@ -89,6 +89,18 @@ stored for the browser tab's session and sent as a bearer header, including for
 exports. API docs and research data require the key too. `/health` is a public
 liveness check; authenticated `/ready` checks database availability.
 
+On Render, set these variables under the web service’s **Environment** tab.
+
+| Variable | Value |
+| --- | --- |
+| `DEPLOYMENT_MODE` | `public` |
+| `AGENT_API_TOKEN` | A private random token of at least 32 characters |
+| `ALLOWED_ORIGINS` | The service’s exact HTTPS origin from the Render dashboard, without a trailing slash. If a separate frontend also calls this API, add its origin with a comma. |
+
+Choose **Save and deploy** to apply the variables to the current build. Open the
+deployed dashboard and enter `AGENT_API_TOKEN` under **Access key → Connect**.
+Anyone with the token can run research and change review decisions.
+
 Use a trusted proxy configuration. This is a single-owner application with one
 shared access key, not a multi-user account system. SQLite is for one host;
 PostgreSQL supports exclusive worker ownership across hosts. Database URLs fail

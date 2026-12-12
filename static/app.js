@@ -306,8 +306,8 @@ let selectedResearchId = null;
         document.getElementById("topics-list-container").innerHTML = `
           <div class="glass-panel empty-state">
             <div class="empty-icon">!</div>
-            <h3>Unable to connect to research agent</h3>
-            <p>Check your connection and try again.</p>
+            <h3>Unable to load research topics</h3>
+            <p>${escapeHtml(err.message)}</p>
             <button class="btn-run-primary" style="margin-top: 14px;" onclick="loadTopics()">Retry</button>
           </div>
         `;
@@ -1089,7 +1089,6 @@ let selectedResearchId = null;
         active_sources: []
       });
       setProgressCardVisible(true);
-      showToast("Research Started", "Searching the configured sources...", "info");
 
       try {
         const params = new URLSearchParams({max_topics: maxTopics});
@@ -1101,6 +1100,8 @@ let selectedResearchId = null;
 
         if (data.status === "already_running") {
           showToast("Notice", "A research run is already in progress.", "info");
+        } else if (data.status === "started") {
+          showToast("Research Started", "Searching the configured sources...", "info");
         }
 
         // Begin polling for live updates
