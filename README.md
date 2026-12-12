@@ -24,7 +24,7 @@ model setting produce clearly labelled extraction fallbacks requiring review.
 
 ## Research and review
 
-Choose a topic limit in Research Brief, then start a run. Discovery uses a rolling
+In Research settings, enter an optional research question and a topic limit. A blank question uses broad AI discovery. The dashboard shows search and model configuration before a run. Run history retains the question and opens the topics saved by that run. Discovery uses a rolling
 publication window (`LOOKBACK_DAYS`, default 30). Unknown dates remain unknown;
 future or malformed publication dates are rejected. arXiv IDs supply month
 precision only. Candidates are sorted by available publication date after
@@ -41,7 +41,7 @@ labelled accordingly. Existing records are not retroactively reverified.
 
 Approve or reject a topic after inspecting its evidence. Undo reverses the latest
 recorded decision; a later decision prevents stale undo requests. Approvals mean
-editorial acceptance, not automatic fact verification. Approved records can be
+editorial acceptance, not automatic fact verification. Editorial decisions and evidence status appear together in the inbox, reader and exports. Approved records can be
 exported as JSON or CSV. CSV formula-like cells are escaped for spreadsheet use.
 
 ### Handoff to a content agent

@@ -1,3 +1,5 @@
+let resultRunId = null;
+let finishedRun = null;
 let activeResearchRunId = null;
 let selectedResearchId = null;
 // State
@@ -31,7 +33,7 @@ let selectedResearchId = null;
       if (input.value.trim()) sessionStorage.setItem("agent_access_key", input.value.trim());
       else sessionStorage.removeItem("agent_access_key");
       input.value = "";
-      loadTopics(); loadSchedule(); loadRunHistory(); checkInitialProgress();
+      loadReadiness(); loadTopics(); loadSchedule(); loadRunHistory(); checkInitialProgress();
     }
 
     async function downloadExport(event) {
@@ -42,6 +44,31 @@ let selectedResearchId = null;
         const link = document.createElement("a"); link.href = url; link.download = "research_export.csv"; link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch (err) { showToast("Export failed", err.message, "error"); }
+    }
+
+    async function loadReadiness() {
+      let message;
+      try {
+        message = (await (await agentFetch("/ready")).json()).message;
+      } catch (error) {
+        message = "Unable to check research configuration. " + error.message;
+      }
+      document.querySelectorAll(".research-readiness").forEach(el => el.textContent = message);
+    }
+
+    function savedTopics(run) {
+      return run.result?.saved ?? run.counts?.records_saved ?? 0;
+    }
+
+    function reviewLabel(count) {
+      return `Review ${count} new topic${count === 1 ? "" : "s"}`;
+    }
+
+    function openRunResults(runId) {
+      openOverviewQueue("All");
+      resultRunId = runId;
+      clearTimeout(searchDebounce);
+      return loadTopics();
     }
 
     async function loadSchedule() {
@@ -58,7 +85,7 @@ let selectedResearchId = null;
       if (!container) return;
       try {
         const history = await (await agentFetch("/api/research/runs")).json();
-        container.innerHTML = history.length ? history.map(run => `<article style="padding:12px 0;border-bottom:1px solid currentColor"><strong>${escapeHtml(run.state)}</strong> | ${escapeHtml(new Date(run.started_at * 1000).toLocaleString())}<p>${escapeHtml(run.detail || "")}</p>${run.error ? `<p>${escapeHtml(run.error)}</p>` : ""}${run.result?.errors?.length ? `<details><summary>Failure details</summary>${run.result.errors.map(e => `<p>${escapeHtml(e.title || e.query || "Article")}: ${escapeHtml(e.error)}</p>`).join("")}</details>` : ""}<small>Run ${escapeHtml(run.run_id)}</small></article>`).join("") : "No runs recorded yet.";
+        container.innerHTML = history.length ? history.map(run => `<article style="padding:12px 0;border-bottom:1px solid currentColor"><strong>${escapeHtml(run.state)}</strong> | ${escapeHtml(new Date(run.started_at * 1000).toLocaleString())}<p>${escapeHtml(run.detail || "")}</p>${run.error ? `<p>${escapeHtml(run.error)}</p>` : ""}${run.result?.errors?.length ? `<details><summary>Failure details</summary>${run.result.errors.map(e => `<p>${escapeHtml(e.title || e.query || "Article")}: ${escapeHtml(e.error)}</p>`).join("")}</details>` : ""}<p>${escapeHtml(run.brief || "Broad AI discovery")}</p><small>Run ${escapeHtml(run.run_id)}</small> ${savedTopics(run) ? `<button class="topic-control-button" data-run="${escapeHtml(run.run_id)}" onclick="openRunResults(this.dataset.run)">${reviewLabel(savedTopics(run))}</button>` : ""}</article>`).join("") : "No runs recorded yet.";
       } catch (err) { container.textContent = err.message; }
     }
 
@@ -73,6 +100,7 @@ let selectedResearchId = null;
     }
 
     function clearTopicFilters(reload = true) {
+      resultRunId = null;
       searchQuery = "";
       for (const id of ["global-search", "source-filter", "date-from", "date-until"]) {
         document.getElementById(id).value = "";
@@ -84,7 +112,7 @@ let selectedResearchId = null;
     }
 
     function updateFilterSummary() {
-      const criteria = [];
+      const criteria = resultRunId ? [`Results from run ${resultRunId}`] : [];
       if (searchQuery) criteria.push(`Search: "${searchQuery}"`);
       const publisher = document.getElementById("source-filter").value.trim();
       if (publisher) criteria.push(`Publisher: ${publisher}`);
@@ -138,6 +166,7 @@ let selectedResearchId = null;
       loadSchedule();
       loadRunHistory();
       loadUiSettings();
+      loadReadiness();
       // Check if a run is already active on load (e.g. page refresh or scheduled)
       checkInitialProgress();
     });
@@ -255,6 +284,7 @@ let selectedResearchId = null;
       try {
         const params = new URLSearchParams({status:currentFilter, q:searchQuery, page:currentPage, page_size:20,
           source:document.getElementById("source-filter").value.trim()});
+        if (resultRunId) params.set("run_id", resultRunId);
         if (document.getElementById("date-from").value) params.set("since", document.getElementById("date-from").value);
         if (document.getElementById("date-until").value) params.set("until", document.getElementById("date-until").value);
         const res = await agentFetch(`/api/topics?${params}`);
@@ -389,7 +419,9 @@ let selectedResearchId = null;
         const scoreClass = score >= 70 ? "score-high" : (score >= 40 ? "score-mid" : "score-low");
         const statusClass = getStatusClass(topic.status);
         const displayStatus = topic.status || "Needs Verification";
-        const statusLabel = displayStatus === "Verified" ? "Source supported" : displayStatus;
+        const decision = ["Approved", "Rejected", "Duplicate"].includes(displayStatus) ? displayStatus : "Pending review";
+        const evidenceStatus = topic.evidence_status || (displayStatus === "Verified" ? "Source supported" : "Needs verification");
+        const statusLabel = decision + " / " + evidenceStatus;
         const rawDate = topic.published_date || topic.created_at;
         const date = rawDate ? new Date(rawDate) : null;
         const dateOptions = /^\d{4}-\d{2}$/.test(rawDate || "") ? {month:"short",year:"numeric"} : {day:"numeric",month:"short",year:"numeric"};
@@ -420,7 +452,7 @@ let selectedResearchId = null;
         let evidenceText = topic.evidence || "No supporting passages were recorded. Review the original source.";
         if (/^Analysis method:/i.test(evidenceText)) {
           const excerpts = evidenceText.split(/Supporting passages:|Source-matched passages:/i)[1];
-          evidenceText = (displayStatus === "Verified"
+          evidenceText = (evidenceStatus === "Source supported"
             ? "Supporting passages were found in the primary source. Independent corroboration has not been checked."
             : "Claim support is incomplete. Compare the summary with the original source before approval.");
           if (excerpts && !/skip to main|content selection saved|describe the issue below/i.test(excerpts))
@@ -698,7 +730,6 @@ let selectedResearchId = null;
     const STEP_LABELS = ["Search", "Fetch", "Trace", "Dedupe", "Summarize", "Save"];
 
     let progressTimerInterval = null;
-    let finishCountdownTimer = null;
     let localStartedAt = null;
     let lastRenderedDetail = "";
     let isSuccessViewActive = false;
@@ -729,10 +760,6 @@ let selectedResearchId = null;
       const successView = document.getElementById("progress-success-view");
       if (runningView) runningView.style.display = "block";
       if (successView) successView.style.display = "none";
-      if (finishCountdownTimer) {
-        clearInterval(finishCountdownTimer);
-        finishCountdownTimer = null;
-      }
       if (progressTimerInterval) {
         clearInterval(progressTimerInterval);
         progressTimerInterval = null;
@@ -959,32 +986,15 @@ let selectedResearchId = null;
         timeLine.textContent = `Completed in ${elapsedStr}`;
       }
 
-      // Auto-closing countdown timer: 8 seconds
-      let remainingSec = 8;
-      const countdownText = document.getElementById("finish-countdown-text");
-      if (countdownText) countdownText.textContent = `Auto-closing in ${remainingSec}s...`;
-
-      if (finishCountdownTimer) clearInterval(finishCountdownTimer);
-      finishCountdownTimer = setInterval(() => {
-        remainingSec -= 1;
-        if (countdownText) countdownText.textContent = `Auto-closing in ${remainingSec}s...`;
-        if (remainingSec <= 0) {
-          clearInterval(finishCountdownTimer);
-          finishCountdownTimer = null;
-          handleFinishViewResults();
-        }
-      }, 1000);
+      const count = savedTopics(finishedRun);
+      document.getElementById("btn-view-results").textContent = count ? reviewLabel(count) : "Close";
+      if (!count && summaryLine) summaryLine.textContent = finishedRun.detail || "No new topics saved.";
     }
 
     async function handleFinishViewResults() {
-      if (finishCountdownTimer) {
-        clearInterval(finishCountdownTimer);
-        finishCountdownTimer = null;
-      }
       setProgressCardVisible(false);
-      await loadTopics();
+      if (finishedRun && savedTopics(finishedRun)) await openRunResults(finishedRun.run_id);
       loadRunHistory();
-      showToast("Run Complete", "Research results are ready. Review each topic's evidence and verification status.", "success");
     }
 
     function startProgressPolling() {
@@ -1020,9 +1030,9 @@ let selectedResearchId = null;
                 loadTopics(); loadRunHistory();
               }, 4000);
             } else {
-              // Transition to Success Finish State with "View results" button & 8s auto-close
               const timerEl = document.getElementById("progress-elapsed");
               const elapsedStr = timerEl ? timerEl.textContent : "00:00";
+              finishedRun = data;
               showFinishSuccess(data.counts || {}, elapsedStr);
             }
           }
@@ -1082,7 +1092,10 @@ let selectedResearchId = null;
       showToast("Research Started", "Searching the configured sources...", "info");
 
       try {
-        const res = await agentFetch(`/api/research/run?max_topics=${maxTopics}`, { method: "POST" });
+        const params = new URLSearchParams({max_topics: maxTopics});
+        const brief = document.getElementById("research-question").value.trim();
+        if (brief) params.set("brief", brief);
+        const res = await agentFetch(`/api/research/run?${params}`, { method: "POST" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 

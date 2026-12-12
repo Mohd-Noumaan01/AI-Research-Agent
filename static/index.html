@@ -19,7 +19,7 @@
         <span class="sidebar-label">OPERATIONS</span>
         <button id="nav-run" class="nav-btn" aria-pressed="false" onclick="navigateView('run')"><span class="nav-symbol" aria-hidden="true">&#9881;</span>Research settings</button>
         <button id="nav-monitoring" class="nav-btn" aria-pressed="false" onclick="navigateView('monitoring')"><span class="nav-symbol" aria-hidden="true">&#9719;</span>Run history</button>
-      </nav>          <button id="run-research-btn" class="btn-run-primary" onclick="triggerResearch()">
+      </nav><small class="research-readiness" role="status"></small>          <button id="run-research-btn" class="btn-run-primary" onclick="triggerResearchFromStudio()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="5 3 19 12 5 21 5 3"/>
             </svg>
@@ -307,7 +307,7 @@
                         <polyline points="12 5 19 12 12 19"></polyline>
                       </svg>
                     </button>
-                    <span class="finish-countdown" id="finish-countdown-text">Auto-closing in 8s...</span>
+
                   </div>
                 </div>
 
@@ -347,7 +347,10 @@
             <p>Set the scope of the next research run. Each topic includes sources, supporting passages, and a review decision.</p>
           </div>
           <div class="glass-panel studio-panel">
+            <p class="research-readiness" role="status">Checking research configuration...</p>
             <div class="studio-field">
+              <label for="research-question">What do you want to research?</label>
+              <input id="research-question" class="studio-input" maxlength="300" placeholder="Leave blank for broad AI discovery" />
               <label for="run-max-topics">Maximum topics to research</label>
               <input type="number" id="run-max-topics" class="studio-input" value="10" min="1" max="50" />
             </div>
@@ -377,7 +380,7 @@
               <div id="schedule-time" style="font-size: 24px; font-weight: 800; margin-top: 4px;">Loading schedule...</div>
               <div id="schedule-detail" style="font-size: 13px; margin-top: 4px;"></div>
             </div>
-            <button class="btn-run-primary" onclick="triggerResearch()">Trigger Immediate Run</button>
+            <p class="research-readiness" role="status"></p><button class="btn-run-primary" onclick="triggerResearchFromStudio()">Trigger Immediate Run</button>
           </div>
           <div class="glass-panel studio-panel"><h3>Recent runs</h3><button class="topic-control-button" onclick="loadRunHistory()">Refresh history</button><div id="run-history" aria-live="polite"></div></div>
         </div>

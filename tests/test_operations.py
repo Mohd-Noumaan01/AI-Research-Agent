@@ -39,6 +39,23 @@ class DatabaseCase(unittest.TestCase):
     def add(self, title="Atlas robot navigation benchmark", url="https://openai.com/atlas", **kwargs):
         return database.add_topic(title, url, **kwargs)
 
+    def test_run_results_and_approved_export_retain_evidence(self):
+        record = self.add(status="Verified", trace_steps=[{"step": "fetch_article", "run_id": "first"}])
+        self.add(url="https://openai.com/other", trace_steps=[{"step": "fetch_article", "run_id": "second"}])
+        database.review_topic(record, "Approved")
+        page = self.client.get("/api/topics", params={"run_id": "first"}).json()
+        self.assertEqual([row["id"] for row in page["items"]], [record])
+        row, = self.client.get("/export").json()
+        self.assertEqual((row["review_decision"], row["evidence_status"]), ("Approved", "Source supported"))
+        self.assertIn("Evidence status: Source supported", row["content_brief"])
+
+    def test_manual_question_reaches_pipeline_and_history(self):
+        with patch.object(main, "run_research", return_value={"saved": 0}) as pipeline:
+            response = self.client.post("/api/research/run", params={"brief": "robot navigation", "max_topics": 5})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(pipeline.call_args.kwargs["brief"], "robot navigation")
+        self.assertEqual(runs.history(1)[0]["brief"], "robot navigation")
+
     def test_normalized_urls_are_unique(self):
         self.add(url="https://openai.com/atlas?utm_source=email#section")
         self.assertTrue(database.url_exists("https://openai.com/atlas/"))

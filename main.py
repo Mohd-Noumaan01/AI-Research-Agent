@@ -1,3 +1,5 @@
+import llm
+import search
 import cancellation
 import os
 import io
@@ -92,7 +94,7 @@ def update_progress_state(
 register_step_callback(update_progress_state)
 
 
-def begin_run(max_topics=10, trigger_name="manual"):
+def begin_run(max_topics=10, trigger_name="manual", brief=""):
     with run_lock:
         if progress["running"]:
             return {"status": "already_running", "run_id": progress.get("run_id")}
@@ -102,7 +104,7 @@ def begin_run(max_topics=10, trigger_name="manual"):
         progress.update(cancel_requested=False, running=True, state="running", run_id=runs.new_id(),
                         step=0, error=None, detail="Searching approved sources?",
                         started_at=time.time(), finished_at=None, active_sources=[],
-                        max_topics=max_topics, trigger_name=trigger_name,
+                        max_topics=max_topics, brief=brief.strip(), trigger_name=trigger_name,
                         result=None, counts={"sources_checked": 0, "sources_total": 11, "articles_found": 0,
                                 "duplicates_skipped": 0, "records_saved": 0, "needs_verification": 0})
         try:
@@ -116,7 +118,7 @@ def begin_run(max_topics=10, trigger_name="manual"):
 def execute_pipeline(max_topics: int = 10) -> None:
     """Capture item failures and infrastructure failures as durable run outcomes."""
     try:
-        result = run_research(max_topics=max_topics, run_id=progress.get("run_id"))
+        result = run_research(max_topics=max_topics, run_id=progress.get("run_id"), brief=progress.get("brief", ""))
         cancellation.check()
         progress["result"] = result
         failures = result.get("failed", 0) + result.get("search_failures", 0)
@@ -126,7 +128,12 @@ def execute_pipeline(max_topics: int = 10) -> None:
         else:
             state = "completed"
         progress["state"] = state
-        progress["detail"] = ("No new topics found." if not result.get("saved") and not failures
+        empty_detail = "No new topics saved."
+        if not result.get("found"):
+            empty_detail += " Discovery returned no candidates."
+        else:
+            empty_detail += f" {result.get('skipped', 0)} already saved, {result.get('duplicates', 0)} duplicate titles, {result.get('rejected', 0)} rejected."
+        progress["detail"] = (empty_detail if not result.get("saved") and not failures
                               else f"Run {state}: {result.get('saved', 0)} topics saved.")
     except cancellation.ResearchCancelled:
         progress.update(state="cancelled", error=None, detail="Research cancelled. Previously saved topics are retained.")
@@ -215,7 +222,19 @@ def readiness():
     try:
         with runs.cursor() as cur:
             cur.execute("SELECT 1")
-        return {"status": "ready"}
+        search_ready = (search.TAVILY_API_KEY or "").strip() not in {"", "your_tavily_key_here"}
+        missing = []
+        if not (llm.OPENROUTER_API_KEY or "").strip():
+            missing.append("OPENROUTER_API_KEY")
+        if not (llm.OPENROUTER_MODEL.strip() or llm.FREE_MODEL_CASCADE):
+            missing.append("OPENROUTER_MODEL")
+        if not search_ready:
+            message = "Search key required. Set TAVILY_API_KEY in .env and restart the agent."
+        elif missing:
+            message = "Search available. Summaries will use source extracts. For model analysis, set " + " and ".join(missing) + " in .env and restart."
+        else:
+            message = "Ready to research."
+        return {"status": "ready", "search_configured": search_ready, "message": message}
     except Exception:
         return JSONResponse({"status": "unavailable"}, status_code=503)
 
@@ -269,9 +288,9 @@ def get_research_progress():
 
 # Trigger research endpoint
 @app.post("/api/research/run")
-def trigger_research_run(background_tasks: BackgroundTasks, max_topics: int = Query(default=10, ge=1, le=config.MAX_TOPICS)):
+def trigger_research_run(background_tasks: BackgroundTasks, max_topics: int = Query(default=10, ge=1, le=config.MAX_TOPICS), brief: str = Query(default="", max_length=300)):
     """Triggers research in the background and returns status immediately."""
-    outcome = begin_run(max_topics)
+    outcome = begin_run(max_topics, brief=brief)
     if outcome["status"] == "started":
         background_tasks.add_task(execute_pipeline, max_topics)
     return outcome
@@ -279,9 +298,9 @@ def trigger_research_run(background_tasks: BackgroundTasks, max_topics: int = Qu
 
 # Backward-compatible alias for existing callers
 @app.post("/run")
-def run_research_endpoint(background_tasks: BackgroundTasks, max_topics: int = Query(default=10, ge=1, le=config.MAX_TOPICS)):
+def run_research_endpoint(background_tasks: BackgroundTasks, max_topics: int = Query(default=10, ge=1, le=config.MAX_TOPICS), brief: str = Query(default="", max_length=300)):
     """Legacy route supporting background execution with live progress."""
-    return trigger_research_run(background_tasks=background_tasks, max_topics=max_topics)
+    return trigger_research_run(background_tasks=background_tasks, max_topics=max_topics, brief=brief)
 
 
 # Endpoint to fetch topics from database, optionally filtered by status
@@ -295,7 +314,7 @@ def get_topics_endpoint(status: Optional[str] = Query(default=None)):
 def paginated_topics(status: Optional[str] = None, q: str = Query(default="", max_length=200),
                      source: str = Query(default="", max_length=100), since: Optional[str] = None,
                      until: Optional[str] = None, page: int = Query(default=1, ge=1),
-                     page_size: int = Query(default=20, ge=1, le=100)):
+                     page_size: int = Query(default=20, ge=1, le=100), run_id: Optional[str] = None):
     from database import VALID_STATUSES
     from datetime import date
     if status and status not in VALID_STATUSES + ["Pending", "All"]:
@@ -308,7 +327,7 @@ def paginated_topics(status: Optional[str] = None, q: str = Query(default="", ma
             raise ValueError()
     except ValueError:
         raise HTTPException(422, "Invalid publication date range")
-    return page_topics(status, q, source, since, until, page, page_size)
+    return page_topics(status, q, source, since, until, page, page_size, run_id)
 
 
 @app.post("/topics/{topic_id}/approve")
@@ -366,7 +385,7 @@ def refresh_content_brief(topic_id: int):
         except ValueError as exc:
             raise HTTPException(409, str(exc))
         return {"topic_id": topic_id, "status": changes["status"],
-                "content_brief": content_handoff({**topic, **changes})}
+                "content_brief": content_handoff({**topic, **changes, "evidence_status": None})}
     finally:
         run_lock.release()
 
@@ -389,15 +408,19 @@ def export_topics(
         "status",
         "confidence",
         "confidence_reason",
+        "evidence_status",
+        "review_decision",
         "evidence",
         "content_brief",
     ]
 
     all_topics = get_topics(status=status)
-    export_data = [
-        {field: content_handoff(topic) if field == "content_brief" else topic.get(field) for field in EXPORT_FIELDS}
-        for topic in all_topics
-    ]
+    export_data = []
+    for topic in all_topics:
+        row = {field: topic.get(field) for field in EXPORT_FIELDS}
+        row["review_decision"] = topic["status"] if topic["status"] in {"Approved", "Rejected"} else "Pending"
+        row["content_brief"] = content_handoff(topic)
+        export_data.append(row)
 
     if format == "csv":
         output = io.StringIO()

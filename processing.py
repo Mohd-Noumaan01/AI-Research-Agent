@@ -214,7 +214,7 @@ def calculate_score(
 
 
 # Main research workflow
-def run_research(max_topics: int = 10, run_id: Optional[str] = None) -> Dict[str, int]:
+def run_research(max_topics: int = 10, run_id: Optional[str] = None, brief: str = "") -> Dict[str, int]:
     """Runs web discovery, resolves primary sources with retries, logs trace steps,
 
     assesses confidence scores, and saves verified records to the database.
@@ -259,7 +259,7 @@ def run_research(max_topics: int = 10, run_id: Optional[str] = None) -> Dict[str
         },
     )
 
-    all_results = run_all_searches(on_query_callback=on_search_query)
+    all_results = run_all_searches(on_query_callback=on_search_query, brief=brief)
 
     # Tag all detected sources from results
     for item in all_results:
@@ -331,6 +331,13 @@ def run_research(max_topics: int = 10, run_id: Optional[str] = None) -> Dict[str
     print(f"Fresh new candidates found: {len(fresh_candidates)} (out of {len(all_results)} search results)")
 
     fresh_candidates.sort(key=lambda item: item.get("published_date") or "", reverse=True)
+    if brief:
+        import re
+        terms = set(re.findall(r"\w+", brief.casefold())) - set("a an the of on for and in to me find recent papers about".split())
+        def relevance(item):
+            words = set(re.findall(r"\w+", (item.get("title", "") + " " + (item.get("content") or "")).casefold()))
+            return len(terms & words)
+        fresh_candidates.sort(key=relevance, reverse=True)
     topics_to_process = fresh_candidates[:max_topics]
     print(f"Processing up to {len(topics_to_process)} fresh topics.\n")
 
@@ -729,7 +736,7 @@ def run_research(max_topics: int = 10, run_id: Optional[str] = None) -> Dict[str
                 step=5,  # Step 5: Saving records
                 detail=f"Saving record #{counts['saved'] + 1}: '{title[:30]}...'",
                 counts_update={
-                    "records_saved": counts["saved"] + 1,
+                    "records_saved": counts["saved"],
                     "needs_verification": needs_verification_count,
                 },
             )
@@ -753,6 +760,7 @@ def run_research(max_topics: int = 10, run_id: Optional[str] = None) -> Dict[str
 
             existing_titles.append(title)
             counts["saved"] += 1
+            report_progress(counts_update={"records_saved": counts["saved"]})
             print(f"  -> Saved topic #{counts['saved']} (ID: {new_record_id}) as '{status}' [{confidence.upper()}] with score {score}/100")
 
         except Exception as e:

@@ -29,6 +29,9 @@ def content_handoff(topic):
     summary = topic.get("summary") or ""
     if not is_usable_summary(summary):
         summary = "A clean summary is unavailable. Refresh the brief before passing it to the content agent."
+    status = topic.get("status")
+    decision = status if status in {"Approved", "Rejected"} else "Pending"
+    evidence_status = topic.get("evidence_status") or ("Source supported" if status == "Verified" else "Needs verification")
     sources = []
     for role in ("primary", "secondary"):
         url = topic.get(f"{role}_source_url")
@@ -41,7 +44,7 @@ def content_handoff(topic):
         "SUMMARY\n" + summary,
         "FACTS, ANGLE AND OPEN QUESTIONS\n" + (topic.get("key_points") or "Not recorded; review the original source."),
         "SOURCES\n" + ("\n".join(sources) or "No sources recorded."),
-        f"REVIEW AND EVIDENCE\nEditorial status: {topic.get('status') or 'Needs Verification'}. "
+        f"REVIEW AND EVIDENCE\nEditorial status: {decision}. Evidence status: {evidence_status}. "
         f"Confidence: {topic.get('confidence') or 'unknown'}.\n"
         + (topic.get("confidence_reason") or "Evidence has not been assessed.") + "\n"
         + (topic.get("evidence") or "No supporting passages recorded."),

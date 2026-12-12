@@ -242,6 +242,20 @@ def init_topic_keys():
             id {identity}, topic_id INTEGER NOT NULL REFERENCES topics(id),
             previous_status TEXT NOT NULL, new_status TEXT NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+        if is_postgres():
+            cur.execute("ALTER TABLE topics ADD COLUMN IF NOT EXISTS evidence_status TEXT")
+        else:
+            cur.execute("PRAGMA table_info(topics)")
+            if "evidence_status" not in {row[1] for row in cur.fetchall()}:
+                cur.execute("ALTER TABLE topics ADD COLUMN evidence_status TEXT")
+        cur.execute("""UPDATE topics SET evidence_status=CASE
+            WHEN status='Verified' THEN 'Source supported'
+            WHEN status IN ('Approved','Rejected') AND
+              (SELECT previous_status FROM review_events WHERE topic_id=topics.id
+               AND previous_status IN ('Verified','Needs Verification') ORDER BY id DESC LIMIT 1)='Verified'
+              THEN 'Source supported'
+            ELSE 'Needs verification' END WHERE evidence_status IS NULL""")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_steps_run_record ON agent_steps(run_id,record_id)")
         cur.execute("SELECT source_url FROM topics")
         urls = [row[0] for row in cur.fetchall()]
         for url in urls:
@@ -267,9 +281,9 @@ def update_brief(original, changes):
     try:
         fields = ["summary", "key_points", "evidence", "confidence", "confidence_reason", "status"]
         cur = conn.cursor()
-        cur.execute(_format_query("UPDATE topics SET " + ",".join(field + "=?" for field in fields)
+        cur.execute(_format_query("UPDATE topics SET " + ",".join(field + "=?" for field in fields) + ",evidence_status=?"
                     + " WHERE id=? AND status=? AND COALESCE(summary,'')=?"),
-                    [changes[field] for field in fields] + [original["id"], original["status"], original.get("summary") or ""])
+                    [changes[field] for field in fields] + ["Source supported" if changes["status"] == "Verified" else "Needs verification", original["id"], original["status"], original.get("summary") or ""])
         if not cur.rowcount:
             raise ValueError("The record changed while refreshing. Reload it before trying again.")
         cur.execute(_format_query("INSERT INTO agent_steps(record_id,step,detail,result) VALUES (?,?,?,?)"),
@@ -282,9 +296,12 @@ def update_brief(original, changes):
         conn.close()
 
 
-def page_topics(status=None, query="", source="", since=None, until=None, page=1, page_size=20):
+def page_topics(status=None, query="", source="", since=None, until=None, page=1, page_size=20, run_id=None):
     query, source = query.strip(), source.strip()
     conditions, params = [], []
+    if run_id:
+        conditions.append("id IN (SELECT record_id FROM agent_steps WHERE run_id=? AND step='save_record')")
+        params.append(run_id)
     if status == "Pending":
         conditions.append("status IN ('Needs Verification','Verified')")
     elif status == "All":
@@ -393,15 +410,15 @@ def add_topic(
             title, source_url, summary, evidence, status, score,
             published_date, primary_source_url, primary_source_name,
             secondary_source_url, secondary_source_name, key_points,
-            confidence, confidence_reason
+            confidence, confidence_reason, evidence_status
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """
     params = (
         title, source_url, summary, evidence, status, score,
         published_date, primary_source_url, primary_source_name,
         secondary_source_url, secondary_source_name, key_points,
-        conf_clean, confidence_reason
+        conf_clean, confidence_reason, "Source supported" if status == "Verified" else "Needs verification"
     )
 
     conn = get_connection()

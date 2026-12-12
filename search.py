@@ -264,7 +264,7 @@ def find_primary_source(title: str, content: str = "", domains_list: Optional[Li
         return None
 
 
-def run_all_searches(on_query_callback: Optional[Any] = None) -> List[Dict[str, Any]]:
+def run_all_searches(on_query_callback: Optional[Any] = None, brief: str = "") -> List[Dict[str, Any]]:
     """Runs thematic discovery searches plus primary source queries with strict URL checking and randomized query ordering."""
     # Build query list and shuffle so every run discovers fresh topics from different angles
     SEARCH_ERRORS.clear()
@@ -276,7 +276,10 @@ def run_all_searches(on_query_callback: Optional[Any] = None) -> List[Dict[str, 
             queries.append(f"{source['name']} future roadmap next-generation")
 
     # Shuffle queries to ensure distinct discoveries on each run
-    random.shuffle(queries)
+    if brief:
+        queries = [brief, f"{brief} research paper", f"{brief} research results"]
+    else:
+        random.shuffle(queries)
 
     all_results = []
     seen_urls = set()
