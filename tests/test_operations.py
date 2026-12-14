@@ -7,7 +7,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
 
 os.environ.setdefault("OPENROUTER_API_KEY", "offline-test-placeholder")
@@ -270,6 +270,23 @@ class DateAndSearchTests(unittest.TestCase):
         with patch.object(search, "get_tavily_client", return_value=None):
             with self.assertRaises(search.SearchError):
                 search.search_topic("example")
+
+    def test_search_retries_a_timeout_once(self):
+        client = Mock()
+        client.search.side_effect = [search.TavilyTimeout(60), {"results": []}]
+        with patch.object(search, "get_tavily_client", return_value=client), patch.object(search.time, "sleep"):
+            self.assertEqual(search.search_topic("example"), [])
+        self.assertEqual(client.search.call_count, 2)
+
+    def test_search_keeps_permanent_failures_visible_without_retry(self):
+        client = Mock()
+        client.search.side_effect = search.requests.exceptions.HTTPError(
+            response=Mock(status_code=401)
+        )
+        with patch.object(search, "get_tavily_client", return_value=client):
+            with self.assertRaises(search.SearchError):
+                search.search_topic("example")
+        client.search.assert_called_once()
 
     def test_discovery_counts_search_failures(self):
         with patch.object(search, "BASE_QUERIES", ["example"]), patch.object(search, "SOURCES", []), \

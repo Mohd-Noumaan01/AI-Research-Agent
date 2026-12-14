@@ -85,6 +85,13 @@ class BriefTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 brief_refresh.refresh_analysis(topic)
 
+    def test_refresh_rejects_primary_redirect_to_secondary_publisher(self):
+        topic = {"title": TITLE, "primary_source_url": "https://openai.com/example"}
+        page = {"url": "https://techcrunch.com/example", "title": TITLE, "error": None}
+        with patch.object(brief_refresh, "fetch_article", return_value=page):
+            with self.assertRaisesRegex(ValueError, "redirected to a non-primary publisher"):
+                brief_refresh.refresh_analysis(topic)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -15,6 +15,7 @@ from llm import (
 )
 from sources import (
     is_allowed,
+    is_primary,
     get_source,
     official_primary_domains,
     extract_outbound_primary_urls,
@@ -624,16 +625,21 @@ def run_research(max_topics: int = 10, run_id: Optional[str] = None, brief: str 
             # Only a retrieved, relevant primary page can support verification.
             primary_page = retrieve(primary_url) if primary_url else None
             primary_retrieved = bool(primary_page and not primary_page.get("error"))
-            primary_relevant = bool(primary_retrieved and
-                                    primary_title_relevance(title, primary_page.get("title", "")) > 0)
+            primary_destination = bool(primary_retrieved and is_primary(primary_page["url"]))
+            primary_title_matches = bool(primary_retrieved and
+                                         primary_title_relevance(title, primary_page.get("title", "")) > 0)
+            primary_relevant = primary_destination and primary_title_matches
             if primary_page:
                 topic_steps.append({
                     "record_id": None, "run_id": run_id, "step": "fetch_primary",
-                    "detail": f"{primary_url}: {primary_page.get('error') or 'Retrieved article text'}; title relevance: {primary_relevant}",
+                    "detail": f"{primary_url}: {primary_page.get('error') or 'Retrieved article text'}; title relevance: {primary_title_matches}",
                     "result": "fetched" if primary_retrieved else "failed",
                 })
             analysis_text = (primary_page["text"] if primary_relevant else
                              discovered_page.get("text") or snippet)
+            if primary_relevant:
+                primary_url = primary_page["url"]
+                primary_name = get_source(primary_url)["name"]
             analysis_source_name = primary_name if primary_relevant else source_name
 
             # Call analyze_topic
@@ -689,7 +695,8 @@ def run_research(max_topics: int = 10, run_id: Optional[str] = None, brief: str 
             status = "Verified" if supported else "Needs Verification"
             evidence = (
                 f"Analysis method: {analysis.get('analysis_method', 'unknown')}. "
-                f"Primary page retrieved: {primary_retrieved}. Title matched: {primary_relevant}. "
+                f"Primary page retrieved: {primary_retrieved}. Title matched: {primary_title_matches}. "
+                f"Retrieved from a primary-source domain: {primary_destination}. "
                 f"All quoted claims found in primary text: {bool(passages)}. "
                 "This checks source support, not independent replication."
             )

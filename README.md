@@ -32,7 +32,8 @@ deduplication. Normalized URLs remove fragments and common tracking parameters;
 the database enforces their uniqueness for new records.
 
 The Source supported label corresponds to the internal `Verified` status. It
-requires a retrieved primary HTML page, conservative headline relevance, and
+requires a retrieved primary HTML page whose final URL belongs to a primary
+publisher, conservative headline relevance, and
 verbatim model-selected claim passages found in that page. This establishes
 source support, not scientific replication or proof that the summary is correct.
 PDFs, blocked pages, JavaScript-only pages, and uncertain matches require manual
@@ -68,8 +69,10 @@ catch-up setting, and recent runs. A completed run with no new articles still
 counts as a run. Interrupted runs are marked on the next startup. A failed or
 partial run exposes failure details; start a new run to retry discovery, with
 previously saved URLs skipped. The manual cooldown defaults to 60 seconds.
+Each Tavily search retries once on a timeout, connection failure, or selected
+server error.
 
-Run states: `running`, `completed`, `partial`, `failed`, `interrupted`. Run IDs link
+Run states: `running`, `completed`, `partial`, `failed`, `cancelled`, `interrupted`. Run IDs link
 saved topic steps to their run. Progress snapshots and final outcomes persist in
 `research_runs`. An article and its trace commit together. Missing historical
 traces are explicitly unavailable rather than reconstructed. Execution traces

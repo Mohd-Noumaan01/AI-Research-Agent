@@ -2,6 +2,7 @@
 from retrieval import fetch_article, grounded_claims
 from search import primary_title_relevance
 from llm import analyze_topic
+from sources import get_source, is_primary
 
 
 def refresh_analysis(topic):
@@ -12,10 +13,13 @@ def refresh_analysis(topic):
     page = fetch_article(url)
     if page.get("error"):
         raise ValueError("Could not refresh the source: " + page["error"])
+    if primary_url and not is_primary(page["url"]):
+        raise ValueError("The primary source redirected to a non-primary publisher")
     relevant = primary_title_relevance(topic["title"], page.get("title", "")) > 0
     if not relevant:
         raise ValueError("The retrieved page does not match this topic; review its source URL")
-    name = topic.get("primary_source_name") or topic.get("secondary_source_name") or "Source publisher"
+    source = get_source(page["url"])
+    name = source["name"] if source else "Source publisher"
     analysis = analyze_topic(topic["title"], page["text"], name)
     passages = grounded_claims(analysis.get("claims"), page["text"]) if primary_url else []
     supported = bool(passages and analysis.get("analysis_method") == "llm" and analysis.get("suggested_status") == "Likely Supported")

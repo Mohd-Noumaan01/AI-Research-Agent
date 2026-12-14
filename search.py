@@ -2,9 +2,12 @@ import os
 import config
 import re
 import random
+import time
+import requests
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
 from tavily import TavilyClient
+from tavily.errors import TimeoutError as TavilyTimeout
 
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -101,12 +104,26 @@ def parse_and_validate_date(date_str: Optional[str], url: str) -> Optional[str]:
         return "INVALID_YEAR"
 
 
+def _request_search(client, kwargs):
+    """Retry one temporary provider failure per search."""
+    for attempt in range(2):
+        try:
+            return client.search(**kwargs)
+        except (TavilyTimeout, requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            if attempt:
+                raise
+        except requests.exceptions.HTTPError as exc:
+            if attempt or exc.response is None or exc.response.status_code not in {500, 502, 503, 504}:
+                raise
+        time.sleep(1)
+
+
 def search_topic(
     query: str,
     max_results: int = 5,
     include_domains_list: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
-    """Runs a Tavily search strictly constrained to allowed domains and 2026 dates."""
+    """Run a Tavily search constrained to approved domains and the publication window."""
     client = get_tavily_client()
     if not client:
         raise SearchError("Search service is not configured")
@@ -120,17 +137,15 @@ def search_topic(
         "include_domains": domains,
     }
 
+    kwargs["start_date"] = (datetime.now(timezone.utc).date() - timedelta(days=config.LOOKBACK_DAYS)).isoformat()
+    kwargs["end_date"] = get_current_end_date()
     try:
-        kwargs["start_date"] = (datetime.now(timezone.utc).date() - timedelta(days=config.LOOKBACK_DAYS)).isoformat()
-        kwargs["end_date"] = get_current_end_date()
-        response = client.search(**kwargs)
-    except TypeError:
-        kwargs.pop("start_date", None)
-        kwargs.pop("end_date", None)
         try:
-            response = client.search(**kwargs)
-        except Exception as e:
-            raise SearchError(f"Search request failed: {type(e).__name__}") from e
+            response = _request_search(client, kwargs)
+        except TypeError:
+            kwargs.pop("start_date", None)
+            kwargs.pop("end_date", None)
+            response = _request_search(client, kwargs)
     except Exception as e:
         raise SearchError(f"Search request failed: {type(e).__name__}") from e
 

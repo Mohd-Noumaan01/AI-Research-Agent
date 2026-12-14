@@ -160,6 +160,12 @@ def is_allowed(url: str) -> bool:
     return get_source(url) is not None
 
 
+def is_primary(url: str) -> bool:
+    """Check the role of the source that actually served the content."""
+    source = get_source(url)
+    return bool(source and source["role"] == "primary")
+
+
 if __name__ == "__main__":
     print("=== Testing sources.is_allowed() ===")
     test_cases = [

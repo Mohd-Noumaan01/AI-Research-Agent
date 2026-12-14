@@ -68,12 +68,12 @@ class RetrievalTests(unittest.TestCase):
 
 class PipelineEvidenceTests(unittest.TestCase):
     def run_pipeline(self, page_error=None, claims=None, method="llm", page_title=TITLE,
-                     secondary=False):
+                     secondary=False, final_url=None):
         url = "https://techcrunch.com/example" if secondary else "https://openai.com/example"
         item = {"title": TITLE, "url": url, "content": "Search snippet only.",
                 "source_role": "secondary" if secondary else "primary",
                 "source_name": "TechCrunch" if secondary else "OpenAI", "published_date": "2026-11-01"}
-        page = {"url": url, "text": "" if page_error else TEXT, "title": page_title,
+        page = {"url": final_url or url, "text": "" if page_error else TEXT, "title": page_title,
                 "links": ["https://openai.com/unrelated"] if secondary else [],
                 "fetched_at": "2026-11-23T00:00:00+00:00", "error": page_error}
         analysis = {"summary": "Summary", "key_points": "- Finding", "claims": claims if claims is not None else [QUOTE],
@@ -122,6 +122,11 @@ class PipelineEvidenceTests(unittest.TestCase):
         record, _ = self.run_pipeline(page_title="Ocean temperature measurements")
         self.assertEqual(record["status"], "Needs Verification")
 
+    def test_redirect_to_secondary_publisher_cannot_be_verified(self):
+        record, _ = self.run_pipeline(final_url="https://techcrunch.com/example")
+        self.assertEqual(record["status"], "Needs Verification")
+        self.assertIn("Retrieved from a primary-source domain: False", record["evidence"])
+
 
 class AnalysisProvenanceTests(unittest.TestCase):
     def test_unavailable_model_is_marked_as_fallback(self):
@@ -135,6 +140,12 @@ class AnalysisProvenanceTests(unittest.TestCase):
             analysis = llm.analyze_topic(TITLE, TEXT, "OpenAI")
         self.assertEqual(analysis["claims"], [])
         self.assertEqual(analysis["analysis_method"], "llm")
+
+    def test_replaced_model_summary_requires_review_even_with_matching_claim(self):
+        reply = {"summary": "Too short", "claims": [QUOTE], "suggested_status": "Likely Supported"}
+        with patch.object(llm, "ask_llm", return_value=llm.json.dumps(reply)):
+            analysis = llm.analyze_topic(TITLE, TEXT, "OpenAI")
+        self.assertEqual(analysis["suggested_status"], "Needs Verification")
 
 
 if __name__ == "__main__":
